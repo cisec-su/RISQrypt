@@ -24,6 +24,8 @@ module x2x_acc_ctrl
         output reg [4:0]         log_modulus,  
         output reg [2:0]         log_stride, 
         output reg               rej_samp,
+        output reg               addconst_mode,          // 1 -> A2B_AddConst (prime only)
+        output reg [      31:0]  addconst_const,         // (Write) delta
         output reg [1:0]         opcode,  
         
         // data address registers
@@ -52,6 +54,8 @@ localparam DIN_PTR_ADDR_END    = DIN_PTR_ADDR_START + ((SHARES - 1) << 2); // Of
 localparam DOUT_PTR_ADDR_START = 12'h0034;   // Offset for first share dout_addr register
 localparam DOUT_PTR_ADDR_END   = DOUT_PTR_ADDR_START + ((SHARES - 1) << 2);      // Offset for last share dout_addr register
 
+localparam ADDCONST_ADDR       = DOUT_PTR_ADDR_END + 4;   // 0x3C, Offset for A2B_AddConst delta
+
 // Bit-fields for ctrl register
 localparam CTRL_START_BIT        = 0;
 localparam CTRL_CONV_MODE_BIT    = 2;
@@ -70,6 +74,8 @@ localparam CTRL_PRNG_OFF_BIT     = 28;
 localparam CTRL_SEED_IP_BIT      = 29;
 localparam CTRL_BUSY_BIT         = 30;
 localparam CTRL_DONE_BIT         = 31;
+
+localparam CTRL_ADDCONST_BIT       = 18;
 
 wire [31:0] addr_offset;
 reg done_q;
@@ -175,6 +181,24 @@ always @(posedge clk) begin
     end
     else if (we && (addr_offset == CTRL_ADDR)) begin
         rej_samp <= wdata[CTRL_REJ_SAMP_BIT];
+    end
+end
+
+always @(posedge clk) begin
+    if (!rst_n) begin
+        addconst_mode <= 1'd0;
+    end
+    else if (we && (addr_offset == CTRL_ADDR)) begin
+        addconst_mode <= wdata[CTRL_ADDCONST_BIT];
+    end
+end
+
+always @(posedge clk) begin
+    if (!rst_n) begin
+        addconst_const <= 32'd0;
+    end
+    else if (we && (addr_offset == ADDCONST_ADDR)) begin
+        addconst_const <= wdata;
     end
 end
 

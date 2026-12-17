@@ -2,7 +2,7 @@ module x2x_acc_tb
    #(
         parameter BASE_ADDR       = 32'h40001100,
         parameter SHARES          = 2           , // do not change
-        parameter MEM_SIZE        = 2048        
+        parameter MEM_SIZE        = 16384
     )();
 
 `include "x2x_acc.vh"
@@ -48,6 +48,32 @@ reg [31:0] mem [0:MEM_SIZE-1]; // 4KB memory
 reg [31:0] temp;
 reg [31:0] temp1;
 reg flag;
+
+// Test Case 9: A2B_AddConst
+localparam DIL_Q  = 8380417;
+localparam BOUND  = 131000;
+localparam N_COEF = 32;
+localparam [31:0] DELTA = (32'hffffffff ^ (2*BOUND - 1)) + 1; // delta = -(2*BOUND - 1)
+reg [31:0] a_coef  [0:N_COEF-1];
+reg [31:0] a_prime [0:N_COEF-1];
+reg [31:0] t_exp;
+reg        r_exp;
+
+// Test Case 10: chknorm latency, old vs new flow
+localparam LAT_N       = 256;                                 // N coefficients per polynomial
+localparam LAT_BOUND   = 524092;                              // GAMMA1 - BETA (DILITHIUM_MODE 3)
+localparam [31:0] LAT_B2    = 2*LAT_BOUND - 1;
+localparam [31:0] LAT_DELTA = (32'hffffffff ^ LAT_B2) + 1;    // delta = -(2B - 1)
+localparam NTT_SUB_CYC = LAT_N;                               // NTT-lite sub_const approx: 1 cycle per subtraction
+reg [31:0] lat_a  [0:LAT_N-1];
+reg [31:0] lat_ap [0:LAT_N-1];
+reg        lat_r  [0:LAT_N-1];
+integer    cyc_cnt, t0;
+integer    cyc_new, cyc_a2bq, cyc_b2a2k, cyc_a2b2k;
+integer    n_err_new, n_err_old;
+
+initial cyc_cnt = 0;
+always @(posedge clk) cyc_cnt <= cyc_cnt + 1;                 // free-running cycle counter
 
 
 // Clock generation
@@ -152,6 +178,25 @@ begin
 end
 endtask
 
+
+// set pointers/len/modulus, START, poll DONE (like x2x_core); returns START -> DONE cycles
+task x2x_run(input [31:0] din0, input [31:0] din1, input [31:0] dout0, input [31:0] dout1, input [31:0] modulus, input [31:0] ctrl_word, output integer cycles);
+begin
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START, din0);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START + 4, din1);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START, dout0);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START + 4, dout1);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DATA_LEN_ADDR, LAT_N);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.MODULUS_ADDR, modulus);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, ctrl_word);
+    t0 = cyc_cnt;
+    do begin
+        wb_read(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, read_data);
+    end while ((read_data & (1 << uut.x2x_acc_ctrl_inst.CTRL_DONE_BIT)) == 0);
+    cycles = cyc_cnt - t0;
+end
+endtask
+
 // Testbench logic
 initial begin
     // Initialize Wishbone signals
@@ -173,6 +218,174 @@ initial begin
     for (int i = 0; i < 50; i = i + 1) begin
         @(posedge clk);
     end
+
+
+    $display("Test Case 9a: A2B_AddConst (prime, bit 18)");
+
+    for (int k = 0; k < N_COEF; k = k + 1) begin
+        case (k)                                   // boundary cases first
+            0: a_coef[k] = 0;
+            1: a_coef[k] = BOUND - 1;              // r = 1
+            2: a_coef[k] = BOUND;                  // r = 0
+            3: a_coef[k] = (DIL_Q - 1) / 2;        // r = 0
+            4: a_coef[k] = DIL_Q - BOUND;          // r = 0
+            5: a_coef[k] = DIL_Q - BOUND + 1;      // r = 1
+            6: a_coef[k] = DIL_Q - 1;              // r = 1
+            default: a_coef[k] = $urandom() % DIL_Q;
+        endcase
+        a_prime[k] = (a_coef[k] + BOUND - 1) % DIL_Q;                              // Alg.1 L1 (unmasked reference)
+        mem[1024 + 4*k] = $urandom() % DIL_Q;                                      // A0
+        mem[1152 + 4*k] = (a_prime[k] + DIL_Q - mem[1024 + 4*k]) % DIL_Q;          // A1, A0 + A1 = a' mod q
+    end
+
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START, 1024);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START + 4, 1152);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START, 1280);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START + 4, 1408);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DATA_LEN_ADDR, N_COEF);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.MODULUS_ADDR, DIL_Q);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.ADDCONST_ADDR, DELTA);
+
+    write_data = (`X2X_DATA_TYPE_PRIME << uut.x2x_acc_ctrl_inst.CTRL_DATA_TYPE_BIT) | (`X2X_CONV_MODE_A2B << uut.x2x_acc_ctrl_inst.CTRL_CONV_MODE_BIT) | (`X2X_CMD_REFX2X << uut.x2x_acc_ctrl_inst.CTRL_OPCODE_LSB) | (5'd23 << uut.x2x_acc_ctrl_inst.CTRL_MOD_SIZE_LSB) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_ADDCONST_BIT) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_START_BIT);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, write_data);
+
+    do begin
+        wb_read(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, read_data);
+    end while ((read_data & (1 << uut.x2x_acc_ctrl_inst.CTRL_DONE_BIT)) == 0);
+    $display("Op done: Control Register: %h", read_data);
+
+    flag = 1;
+    for (int k = 0; k < N_COEF; k = k + 1) begin
+        temp  = mem[1280 + 4*k] ^ mem[1408 + 4*k];                                  // B0 ^ B1
+        t_exp = a_prime[k] + DELTA;                                                 // a' + delta mod 2^32
+        r_exp = (a_coef[k] < BOUND) || (a_coef[k] > DIL_Q - BOUND);                 // |a| < BOUND
+        if (k < 7)
+            $display("[%0d] a=%0d a'=%0d t=%h r=%0b (exp r=%0b)", k, a_coef[k], a_prime[k], temp, temp[31], r_exp);
+        if ((temp != t_exp) || (temp[31] != r_exp)) begin
+            $display("Test failed at coef %0d. Computed %h, Expected %h", k, temp, t_exp);
+            flag = 0;
+        end
+    end
+    if (flag) begin
+        $display("Test Case 9a passed");
+    end
+    else begin
+        $display("Test Case 9a failed");
+        $stop;
+    end
+
+//-----------------------------------------------------------------------------------------------//
+
+    $display("Test Case 9b: A2B_q, same inputs, bit 18 = 0 (old path)");
+
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START, 1536);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START + 4, 1664);
+
+    write_data = (`X2X_DATA_TYPE_PRIME << uut.x2x_acc_ctrl_inst.CTRL_DATA_TYPE_BIT) | (`X2X_CONV_MODE_A2B << uut.x2x_acc_ctrl_inst.CTRL_CONV_MODE_BIT) | (`X2X_CMD_REFX2X << uut.x2x_acc_ctrl_inst.CTRL_OPCODE_LSB) | (5'd23 << uut.x2x_acc_ctrl_inst.CTRL_MOD_SIZE_LSB) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_START_BIT);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, write_data);
+
+    do begin
+        wb_read(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, read_data);
+    end while ((read_data & (1 << uut.x2x_acc_ctrl_inst.CTRL_DONE_BIT)) == 0);
+    $display("Op done: Control Register: %h", read_data);
+
+    flag = 1;
+    for (int k = 0; k < N_COEF; k = k + 1) begin
+        temp = mem[1536 + 4*k] ^ mem[1664 + 4*k];
+        if (temp != a_prime[k]) begin
+            $display("Test failed at coef %0d. Computed %h, Expected %h", k, temp, a_prime[k]);
+            flag = 0;
+        end
+    end
+    if (flag) begin
+        $display("Test Case 9b passed");
+    end
+    else begin
+        $display("Test Case 9b failed");
+        $stop;
+    end
+
+//-----------------------------------------------------------------------------------------------//
+
+    $display("Test Case 10: chknorm latency old vs new (N=%0d, B=%0d)", LAT_N, LAT_BOUND);
+
+    // same input for both flows: arithmetic shares of a' = a + (B-1) mod q
+    for (int k = 0; k < LAT_N; k = k + 1) begin
+        case (k)
+            0: lat_a[k] = 0;
+            1: lat_a[k] = LAT_BOUND - 1;               // r = 1
+            2: lat_a[k] = LAT_BOUND;                   // r = 0
+            3: lat_a[k] = (DIL_Q - 1) / 2;             // r = 0
+            4: lat_a[k] = DIL_Q - LAT_BOUND;           // r = 0
+            5: lat_a[k] = DIL_Q - LAT_BOUND + 1;       // r = 1
+            6: lat_a[k] = DIL_Q - 1;                   // r = 1
+            default: lat_a[k] = $urandom() % DIL_Q;
+        endcase
+        lat_ap[k] = (lat_a[k] + LAT_BOUND - 1) % DIL_Q;
+        lat_r[k]  = (lat_a[k] < LAT_BOUND) || (lat_a[k] > DIL_Q - LAT_BOUND);
+        mem[4*k]        = $urandom() % DIL_Q;                                   // A0
+        mem[1024 + 4*k] = (lat_ap[k] + DIL_Q - mem[4*k]) % DIL_Q;               // A1
+    end
+
+    // NEW: 1 x A2B_AddConst
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.ADDCONST_ADDR, LAT_DELTA);
+    x2x_run(0, 1024, 2048, 3072, DIL_Q,
+            (`X2X_DATA_TYPE_PRIME << uut.x2x_acc_ctrl_inst.CTRL_DATA_TYPE_BIT) | (`X2X_CONV_MODE_A2B << uut.x2x_acc_ctrl_inst.CTRL_CONV_MODE_BIT) | (`X2X_CMD_REFX2X << uut.x2x_acc_ctrl_inst.CTRL_OPCODE_LSB) | (5'd23 << uut.x2x_acc_ctrl_inst.CTRL_MOD_SIZE_LSB) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_ADDCONST_BIT) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_START_BIT),
+            cyc_new);
+
+    // OLD 1) A2B_q
+    x2x_run(0, 1024, 4096, 5120, DIL_Q,
+            (`X2X_DATA_TYPE_PRIME << uut.x2x_acc_ctrl_inst.CTRL_DATA_TYPE_BIT) | (`X2X_CONV_MODE_A2B << uut.x2x_acc_ctrl_inst.CTRL_CONV_MODE_BIT) | (`X2X_CMD_REFX2X << uut.x2x_acc_ctrl_inst.CTRL_OPCODE_LSB) | (5'd23 << uut.x2x_acc_ctrl_inst.CTRL_MOD_SIZE_LSB) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_START_BIT),
+            cyc_a2bq);
+
+    // OLD 2) B2A_2k mod 2^24
+    x2x_run(4096, 5120, 6144, 7168, 32'h00ffffff,
+            (`X2X_DATA_TYPE_POW2 << uut.x2x_acc_ctrl_inst.CTRL_DATA_TYPE_BIT) | (`X2X_CONV_MODE_B2A << uut.x2x_acc_ctrl_inst.CTRL_CONV_MODE_BIT) | (`X2X_CMD_REFX2X << uut.x2x_acc_ctrl_inst.CTRL_OPCODE_LSB) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_START_BIT),
+            cyc_b2a2k);
+
+    // OLD 3) NTT-lite sub_const on share 1: done here in the testbench, timed as NTT_SUB_CYC
+    for (int k = 0; k < LAT_N; k = k + 1) begin
+        mem[7168 + 4*k] = (mem[7168 + 4*k] - LAT_B2) & 32'h00ffffff;
+    end
+    repeat (NTT_SUB_CYC) @(posedge clk);
+
+    // OLD 4) A2B_2k mod 2^24
+    x2x_run(6144, 7168, 8192, 9216, 32'h00ffffff,
+            (`X2X_DATA_TYPE_POW2 << uut.x2x_acc_ctrl_inst.CTRL_DATA_TYPE_BIT) | (`X2X_CONV_MODE_A2B << uut.x2x_acc_ctrl_inst.CTRL_CONV_MODE_BIT) | (`X2X_CMD_REFX2X << uut.x2x_acc_ctrl_inst.CTRL_OPCODE_LSB) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_START_BIT),
+            cyc_a2b2k);
+
+    // correctness: both flows must give the same sign bit r
+    n_err_new = 0;
+    n_err_old = 0;
+    for (int k = 0; k < LAT_N; k = k + 1) begin
+        temp  = mem[2048 + 4*k] ^ mem[3072 + 4*k];                               // new: sign at bit 31
+        if ((temp != (lat_ap[k] + LAT_DELTA)) || (temp[31] != lat_r[k])) begin
+            if (n_err_new < 5) $display("NEW fail coef %0d: got %h exp %h", k, temp, lat_ap[k] + LAT_DELTA);
+            n_err_new = n_err_new + 1;
+        end
+        temp1 = (mem[8192 + 4*k] ^ mem[9216 + 4*k]) & 32'h00ffffff;              // old: sign at bit 23
+        if ((temp1 != ((lat_ap[k] - LAT_B2) & 32'h00ffffff)) || (temp1[23] != lat_r[k])) begin
+            if (n_err_old < 5) $display("OLD fail coef %0d: got %h exp %h", k, temp1, (lat_ap[k] - LAT_B2) & 32'h00ffffff);
+            n_err_old = n_err_old + 1;
+        end
+    end
+
+    $display("LAT NEW  A2B_AddConst        : %0d cycles, errors %0d", cyc_new, n_err_new);
+    $display("LAT OLD  A2B_q               : %0d cycles", cyc_a2bq);
+    $display("LAT OLD  B2A_2k              : %0d cycles", cyc_b2a2k);
+    $display("LAT OLD  NTT sub_const (est) : %0d cycles", NTT_SUB_CYC);
+    $display("LAT OLD  A2B_2k              : %0d cycles", cyc_a2b2k);
+    $display("LAT OLD  total               : %0d cycles, errors %0d", cyc_a2bq + cyc_b2a2k + NTT_SUB_CYC + cyc_a2b2k, n_err_old);
+    $display("LAT speedup                  : %0d -> %0d cycles (x%0.2f)", cyc_a2bq + cyc_b2a2k + NTT_SUB_CYC + cyc_a2b2k, cyc_new, (cyc_a2bq + cyc_b2a2k + NTT_SUB_CYC + cyc_a2b2k) * 1.0 / cyc_new);
+    if ((n_err_new == 0) && (n_err_old == 0)) begin
+        $display("Test Case 10 passed");
+    end
+    else begin
+        $display("Test Case 10 failed");
+        $stop;
+    end
+
+//-----------------------------------------------------------------------------------------------//
 
 
     $display("Test Case 1: B2A_2k");

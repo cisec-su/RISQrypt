@@ -24,6 +24,8 @@ typedef struct
     I din_addr[SHARES];          // BASE_ADDR + 0x000C to BASE_ADDR + (0x000C + (SHARES-1)*4)
     O rfu_0x20[8 - SHARES];      // BASE_ADDR + 0x000C to BASE_ADDR + (0x000C + (SHARES-1)*4)
     IO dout_addr[SHARES];        // BASE_ADDR + 0x002C to BASE_ADDR + (0x002C + (SHARES-1)*4)
+    IO addconst_const;           // BASE_ADDR + 0x003C  A2B_AddConst delta
+
 } x2x_regs_t;
 
 
@@ -78,6 +80,10 @@ typedef struct
 #define X2X_CTRL_CMD_X2X          (((uint32_t) 0x1) << X2X_CTRL_CMD_S)
 #define X2X_CTRL_CMD_REF          (((uint32_t) 0x2) << X2X_CTRL_CMD_S)
 #define X2X_CTRL_CMD_REFX2X       (((uint32_t) 0x3) << X2X_CTRL_CMD_S)
+
+#define X2X_CTRL_ADDCONST_EN_S    ((uint32_t) 18)
+#define X2X_CTRL_ADDCONST_EN_M    ((uint32_t) 0x1)
+#define X2X_CTRL_ADDCONST_EN_V    (X2X_CTRL_ADDCONST_EN_M << X2X_CTRL_ADDCONST_EN_S)
 
 #define X2X_CTRL_SEED_BUSY_S      ((uint32_t) 29)
 #define X2X_CTRL_SEED_BUSY_M      ((uint32_t) 0x1)

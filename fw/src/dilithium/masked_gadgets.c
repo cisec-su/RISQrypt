@@ -13,6 +13,14 @@ void masked_gadgets_init_2k(uint32_t p) {
     x2x_set_modulus(p, 0, X2X_MODULUS_POW2, X2X_DUAL_MODE_DIS, 0);
 }
 
+void masked_gadgets_init_addconst(uint32_t c) {
+    x2x_set_addconst(c);
+}
+
+void masked_gadgets_A2B_q_AddConst_ptr(const masked_poly_ptr *r, const masked_poly_ptr_const *a) {
+    x2x_ref_a2b_addconst((uint32_t*) r->share[1]->coeffs, (uint32_t*) r->share[0]->coeffs, (uint32_t*) a->share[1]->coeffs, (uint32_t*) a->share[0]->coeffs, N);
+}
+
 
 void masked_gadgets_mask_poly_ptr(const masked_poly_ptr *r, const poly_u *a) {
     x2x_a_share((uint32_t*) r->share[1]->coeffs, (uint32_t*) r->share[0]->coeffs, (uint32_t*) a->coeffs, N);

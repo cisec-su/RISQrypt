@@ -69,6 +69,22 @@ int x2x_seed(uint32_t *seed)
     return 0;
 }
 
+int x2x_set_addconst(uint32_t addconst)
+{
+    BENCH_START(x2x_cc);
+
+#ifndef BUSY_CHECK_DIS
+    if ((X2X_REGS->ctrl & X2X_CTRL_BUSY_V)) {
+        return -1;
+    }
+#endif
+
+    X2X_REGS->addconst_const = addconst;
+
+    BENCH_END(x2x_cc);
+    return 0;
+}
+
 
 static int x2x_core(uint32_t *dst_1, uint32_t *dst_0, uint32_t *src_1, uint32_t *src_0, unsigned int len, uint32_t conv_mode, uint32_t share, uint32_t b2a_1bit, uint32_t log_stride, uint32_t cmd)
 {
@@ -155,6 +171,11 @@ int x2x_ref_b2a_1bit(uint32_t *dst_1, uint32_t *dst_0, uint32_t *src_1, uint32_t
 int x2x_ref_a2b(uint32_t *dst_1, uint32_t *dst_0, uint32_t *src_1, uint32_t *src_0, unsigned int len)
 {
     return x2x_core(dst_1, dst_0, src_1, src_0, len, X2X_CTRL_CONV_MODE_A2B, 0, 0, 0, X2X_CTRL_CMD_REFX2X);
+}
+
+int x2x_ref_a2b_addconst(uint32_t *dst_1, uint32_t *dst_0, uint32_t *src_1, uint32_t *src_0, unsigned int len)
+{
+    return x2x_core(dst_1, dst_0, src_1, src_0, len, X2X_CTRL_CONV_MODE_A2B | X2X_CTRL_ADDCONST_EN_V, 0, 0, 0, X2X_CTRL_CMD_REFX2X);
 }
 
 

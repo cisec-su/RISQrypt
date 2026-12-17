@@ -51,6 +51,8 @@ module x2x_acc_op_core
     input logic [PARAM_WIDTH-1:0]   modulus_complement                                  ,
     input logic [PARAM_WIDTH-1:0]   modulus_half                                        ,													 
     input logic [            4:0]   log_modulus                                         ,
+    input logic                     addconst_mode                                       ,     // 1 -> A2B_AddConst (prime only)
+    input logic [PARAM_WIDTH-1:0]   addconst_const                                      ,     // delta
     
     input logic [PARAM_WIDTH-1:0]   x2x_fresh_rnd_shares            [RND_SHARES    -1:0],
     input logic [BOX_WIDTH  -1:0]   x2x_fresh_rnd_shares_8bit       [RND_SHARES_BOX-1:0],
@@ -135,6 +137,7 @@ end
 
 
 assign modulus_mask_c = (data_type == 0) ?          (modulus)    :
+                        (addconst_mode & !conv_mode)  ?  {PARAM_WIDTH{1'b1}}  :
                                            (1 << log_modulus) - 1;
 
 assign modulus_int_c = (data_type) ? {1'b0, modulus}    : 
@@ -206,6 +209,8 @@ X2X_32b_2SHARE_HALFCYCLE_STREAM #(
     .valid_result           (x2x_valid_result           ),
     .modulus                (modulus_int                ),
     .modulus_twoc           (modulus_complement         ),
+    .addconst_mode          (addconst_mode              ),
+    .addconst_const         (addconst_const             ),
     .fresh_rnd_shares       (x2x_fresh_rnd_shares_int     ),
     .fresh_rnd_shares_8bit  (x2x_fresh_rnd_shares_8bit_q),
     .original_data          (x2x_original_data          ),

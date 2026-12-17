@@ -4,6 +4,13 @@
 #include "ntt_lite.h"
 
 
+#ifdef MASKED_CHKNORM_ADDCONST
+#define CHKNORM_SIGN_BIT 31   // A2B_AddConst: B = a' + delta in 2^32, sign at bit 31
+#else
+#define CHKNORM_SIGN_BIT 23   // old flow: 2^24 arithmetic, sign at bit 23
+#endif
+
+
 void masked_poly_ptr_mask(const masked_poly_ptr *r, const poly_u *a) {
     masked_gadgets_mask_poly_ptr(r, a);
 }
@@ -106,8 +113,16 @@ int masked_poly_ptr_chknorm(const masked_poly_ptr *r, const masked_poly_ptr *tem
         }
     }
 
+    // op core icine half cycle streame gitmeden preaddition'ı yapalım, betayla toplicak , ntt_lite_add_const((u
+
+    
+
     // modulus switching from q to 2^32
     masked_gadgets_init_q();
+#ifdef MASKED_CHKNORM_ADDCONST
+    masked_gadgets_init_addconst(0 - B2);                 // Alg.1 L2: delta = -(2B - 1)
+    masked_gadgets_A2B_q_AddConst_ptr(temp, &ptr);        // Alg.1 L2: B = a' + delta (mod 2^32)
+#else
     masked_gadgets_A2B_q_ptr(temp, &ptr);
 
     masked_gadgets_init_2k(0xFFFFFF);
@@ -117,7 +132,7 @@ int masked_poly_ptr_chknorm(const masked_poly_ptr *r, const masked_poly_ptr *tem
     ntt_lite_set_bound(B2);
     ntt_lite_sub_const((uint32_t*) temp->share[MASKING_N - 1]->coeffs, (uint32_t*) temp->share[MASKING_N - 1]->coeffs);
     masked_gadgets_A2B_2k_ptr(temp, (masked_poly_ptr_const*) temp);
-
+#endif
     ntt_lite_set_q(1);
     for (i = 0; i < MASKING_N; i++) {
         if (i == (MASKING_N - 1)) {
@@ -127,11 +142,18 @@ int masked_poly_ptr_chknorm(const masked_poly_ptr *r, const masked_poly_ptr *tem
             ntt_lite_set_clr_with_twiddle();
             dst = (uint32_t*) temp->share[i]->coeffs;
         }
-        ntt_lite_decompress_floor(dst, (uint32_t*) temp->share[i]->coeffs, 23);
+        ntt_lite_decompress_floor(dst, (uint32_t*) temp->share[i]->coeffs, CHKNORM_SIGN_BIT);
     }
+
+    // ust icin, 31 bit saga shift edicez , half cycle stream cıkısına 31 bit shift edicez control bitine baglı
     
     // unmasking
 #ifndef TTEST
+    // control registerına 1 bit ekelyelim, check_norm_unmasked diye once 31 bit saga, 
+    // unmask (xor), bitin degerine bakılacak, vectorde herhangi bir eleman 1 gördüysek status register
+    // 1 döncek , dogurusu: 0'sa 1 set edicek fail olacak
+    // unmask combinatioal olmayacak, a0 a1 , 
+    // a0, a1 register'a koyacaksın, a0_q = if unmask a0, 0 , optimisation kapatıcı flagler
     ntt_lite_set_q(2);
     for (i = 0; i < (MASKING_N - 1); i++) {
         ntt_lite_add(NTT_LITE_OUTPUT_DIS, NTT_LITE_INPUT_DIS, (uint32_t*) temp->share[i]->coeffs);

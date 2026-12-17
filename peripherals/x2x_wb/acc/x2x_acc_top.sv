@@ -79,6 +79,8 @@ wire one_bit_mode;
 wire [4:0] log_modulus;
 wire [2:0] log_stride;
 wire rej_samp;
+wire addconst_mode;
+wire [31:0] addconst_const;
 wire seed_ip;
 wire ctrl_prng_off;
 wire fsm_prng_off;
@@ -144,6 +146,8 @@ x2x_acc_op_core #(
     .modulus_complement(modulus_complement),
     .modulus_half(modulus_half),
     .log_modulus(log_modulus),
+    .addconst_mode(addconst_mode),
+    .addconst_const(addconst_const),
         
     .x2x_fresh_rnd_shares       (x2x_fresh_rnd_shares),//TBC
     .x2x_fresh_rnd_shares_8bit  (x2x_fresh_rnd_shares_8bit),//TBC
@@ -301,6 +305,8 @@ x2x_acc_ctrl #(
     .log_modulus(log_modulus),  ///////////
     .log_stride(log_stride),  ///////////
     .rej_samp(rej_samp),//////////   
+    .addconst_mode(addconst_mode),
+    .addconst_const(addconst_const),
     .opcode(opcode),
         
     .din_addr  (din_addr  ),
