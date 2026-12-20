@@ -6,9 +6,12 @@
 #include "fips202.h"
 
 /**
- * @brief Applies RUBATO Feistel S-box layer.
- * @param B Output polynomial.
- * @param A Input polynomial.
+ * @brief Rubato Feistel S-box layer (pure software)
+ * @description Computes B[0] = A[0] and B[i] = (A[i] + A[i-1]^2) mod Q. The previous input
+ *              coefficient is kept in a register, so B may alias A
+ * @param B pointer to output polynomial
+ * @param A pointer to input polynomial, coefficients in [0, Q)
+ * @return void
  */
 void rubato_soft_sbox_feistel(poly *B, const poly *A) {
     size_t el;
@@ -27,9 +30,14 @@ void rubato_soft_sbox_feistel(poly *B, const poly *A) {
 }
 
 /**
- * @brief Applies RUBATO linear layer A = M * B * M_transpoze over Z_q.
- * @param A Output polynomial.
- * @param B Input polynomial.
+ * @brief Rubato linear layer A = M * B * M^T over Z_Q (pure software)
+ * @description B is read as a V x V matrix and M is the V x V circulant matrix of LINEAR_COEFFS.
+ *              The first pass computes M * B column by column, the second multiplies the result by
+ *              M^T row by row. Intermediate sums are kept in 64 bits and reduced mod Q once at the
+ *              end. A may alias B
+ * @param A pointer to output polynomial
+ * @param B pointer to input polynomial, coefficients in [0, Q)
+ * @return void
  */
 void rubato_soft_linear_layer(poly *A, const poly *B) {
     static const uint32_t lin_coeffs[] = LINEAR_COEFFS;
@@ -72,10 +80,17 @@ void rubato_soft_linear_layer(poly *A, const poly *B) {
 }
 
 /**
- * @brief Samples round coefficients from SHAKE stream with rejection sampling.
- * @param coeffs Output coefficient polynomials (R+1 polynomials).
- * @param nonce Nonce value for stream seed.
- * @param block_ctr Block counter for stream seed.
+ * @brief Sample all RUBATO_R + 1 round-constant polynomials from one XOF stream
+ * @description Absorbs nonce || block_ctr (16 bytes, little-endian) into SHAKE128 or SHAKE256
+ *              (XOF_*), squeezes rate blocks and reads them as little-endian 32-bit words, masked
+ *              with MODULUS_BIT_MASK and accepted if smaller than Q, until RUBATO_XOF_ELEM_COUNT =
+ *              (RUBATO_R + 1) * N coefficients are filled. Unlike the hardware version
+ *              (poly_uniform with one stream per round), all rounds share one stream, so the round
+ *              constants differ from the hardware ones
+ * @param coeffs output array of RUBATO_R + 1 polynomials, coefficients in [0, Q)
+ * @param nonce 64-bit nonce
+ * @param block_ctr 64-bit block counter
+ * @return void
  */
 void rubato_soft_sampling(poly coeffs[RUBATO_R + 1], uint64_t nonce, uint64_t block_ctr) {
     uint8_t seed[16];
@@ -140,10 +155,14 @@ void rubato_soft_sampling(poly coeffs[RUBATO_R + 1], uint64_t nonce, uint64_t bl
 }  
 
 /**
- * @brief Samples a single RUBATO polynomial from SHAKE with rejection sampling.
- * @param p Output polynomial.
- * @param nonce Nonce value for stream seed.
- * @param block_ctr Block counter for stream seed.
+ * @brief Sample one polynomial uniformly modulo Q from SHAKE with rejection sampling
+ * @description Same sampling as rubato_soft_sampling() for a single polynomial, seeded with nonce
+ *              || block_ctr. The masked software code uses it as a deterministic PRNG for masks
+ *              (fixed nonce, incrementing counter)
+ * @param p pointer to output polynomial, coefficients in [0, Q)
+ * @param nonce 64-bit nonce
+ * @param block_ctr 64-bit block counter
+ * @return void
  */
 void rubato_soft_poly_uniform(poly *p, uint64_t nonce, uint64_t block_ctr) {
     uint8_t seed[16];
@@ -244,16 +263,17 @@ void rubato_soft_getnoise(poly *e, uint64_t nonce, uint64_t block_ctr, uint8_t p
 }
 
 /**
- * @brief Generates one RUBATO ciphertext block from plaintext and keystream.
- * @description Runs RUBATO_R rounds of (ARK, linear layer, Feistel S-box), a final
- *              linear layer and ARK to obtain the keystream, then computes
- *              c = keystream + plaintext + noise (mod Q) over all N coefficients.
- *              Truncation to RUBATO_OUTPUTSIZE is left to the caller.
- * @param ciphertext Output polynomial, all N coefficients in [0, Q).
- * @param plaintext Input plaintext coefficients (any int32, reduced mod Q).
- * @param key Secret key polynomial (N coefficients in [0, Q)).
- * @param nonce Nonce value.
- * @param block_ctr Block counter.
+ * @brief Encrypt one Rubato block (pure software)
+ * @description Runs RUBATO_R rounds of (add-round-key, linear layer, Feistel S-box), a final linear
+ *              layer and add-round-key to obtain the keystream, then computes c = keystream + noise
+ *              + plaintext (mod Q) over all N coefficients. The round constants come from
+ *              rubato_soft_sampling() and the noise from rubato_soft_getnoise(). Truncation to
+ *              RUBATO_OUTPUTSIZE is left to the caller
+ * @param ciphertext pointer to output polynomial, all N coefficients in [0, Q)
+ * @param plaintext pointer to input plaintext polynomial, coefficients in [0, Q)
+ * @param key pointer to secret key polynomial, coefficients in [0, Q)
+ * @param nonce 64-bit nonce
+ * @param block_ctr 64-bit block counter
  * @return void
  */
 void rubato_soft_encrypt(poly *ciphertext, const poly *plaintext, const poly *key, uint64_t nonce, uint64_t block_ctr) {
@@ -263,7 +283,6 @@ void rubato_soft_encrypt(poly *ciphertext, const poly *plaintext, const poly *ke
     size_t i;
     poly keystream;
     poly noise;
-    poly pt;
 
     rubato_soft_sampling(coeffs, nonce, block_ctr);
 

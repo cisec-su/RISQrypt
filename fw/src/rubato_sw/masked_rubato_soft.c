@@ -40,19 +40,16 @@ void masked_rubato_soft_sbox_feistel(masked_poly *B, const masked_poly *A) {
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief Masked RUBATO encrypt one block (software)
- * @description Generates one masked RUBATO block in the same control flow as
- *              rubato_soft_encrypt. Keystream, noise and plaintext are all
- *              combined in the masked domain; only the final ciphertext is
- *              unmasked. All N coefficients are produced; truncation to
- *              RUBATO_OUTPUTSIZE is left to the caller.
- * @param ciphertext pointer to output polynomial (all N coefficients in [0, Q))
- * @param plaintext pointer to input plaintext coefficients (any int32, reduced
- *                  mod Q to [0, Q) before masked_poly_soft_add_unmasked, same as
- *                  rubato_soft_encrypt)
- * @param key pointer to secret key polynomial (N coefficients in [0, Q))
- * @param nonce 8-byte nonce value
- * @param block_ctr block counter value
+ * @brief Masked encryption of one Rubato block (pure software)
+ * @description Same control flow as rubato_soft_encrypt(), with state and key kept as arithmetic
+ *              shares. Keystream, noise and plaintext are combined in the masked domain; only the
+ *              final ciphertext is unmasked. All N coefficients are produced; truncation to
+ *              RUBATO_OUTPUTSIZE is left to the caller
+ * @param ciphertext pointer to output polynomial, all N coefficients in [0, Q)
+ * @param plaintext pointer to input plaintext polynomial, coefficients in [0, Q)
+ * @param key pointer to secret key polynomial, coefficients in [0, Q)
+ * @param nonce 64-bit nonce
+ * @param block_ctr 64-bit block counter
  * @return void
  */
 void masked_rubato_soft_encrypt(poly *ciphertext, const poly *plaintext, const poly *key, uint64_t nonce, uint64_t block_ctr) {

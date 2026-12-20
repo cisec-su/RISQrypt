@@ -13,8 +13,11 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief Masked RUBATO S-box Feistel layer
- * @description Computes B[0] = A[0], B[i] = A[i] + A[i-1]^2 using masked polynomial operations. Shifts A left by one position per share, then calls masked_poly_mac to compute B = shift(A)^2 + A, preserving masking throughout
+ * @brief Masked Rubato Feistel S-box layer
+ * @description Computes B[0] = A[0] and B[i] = A[i] + A[i-1]^2 (mod Q) on shares. A is shifted by
+ *              one position per share (masked_poly_right_shift), a refreshed copy of the shifted
+ *              value is made with masked_gadgets_x2x_a_ref(), and masked_poly_mac() computes B =
+ *              shift(A) * refresh(shift(A)) + A. B may alias A
  * @param B pointer to output masked polynomial
  * @param A pointer to input masked polynomial
  * @return void
@@ -29,12 +32,20 @@ void masked_rubato_sbox_feistel(masked_poly *B, const masked_poly *A) {
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
- * @brief Generates one RUBATO keystream block.
- * @param ciphertext Output polynomial.
- * @param plaintext  Input polynomial to XOR with the keystream.
- * @param key        Secret key polynomial.
- * @param nonce      64-bit nonce.
- * @param block_ctr  64-bit block counter.
+ * @brief Masked encryption of one Rubato block
+ * @description Same structure as rubato_encrypt(), with state and key kept as two arithmetic shares
+ *              mod Q. Both are masked at the start; the round constants are public, so
+ *              add-round-key uses masked_poly_mult_add_umm(); the linear layer is applied to each
+ *              share; the S-box uses masked_rubato_sbox_feistel(); the noise is sampled masked
+ *              (RUBATO_MASKED_POLY_GETNOISE); the plaintext is added to share 0 and only the
+ *              ciphertext is unmasked. The result equals rubato_encrypt() except for the noise
+ *              term, which can differ (see masked_poly_getnoise)
+ * @param ciphertext pointer to output polynomial, all N coefficients in [0, Q)
+ * @param plaintext pointer to input plaintext polynomial, coefficients in [0, Q)
+ * @param key pointer to unmasked secret key polynomial, coefficients in [0, Q) (not modified)
+ * @param nonce 64-bit nonce
+ * @param block_ctr 64-bit block counter
+ * @return void
  */
 void masked_rubato_encrypt(poly *ciphertext, const poly *plaintext, poly *key, uint64_t nonce, uint64_t block_ctr){
     

@@ -4,11 +4,14 @@
 #include "rubato_soft.h"
 
 /**
- * @brief Computes D[i] = A[i] * B[i] + C[i] modulo Q for a full polynomial.
- * @param D Output polynomial.
- * @param A First input polynomial.
- * @param B Second input polynomial.
- * @param C Addend polynomial.
+ * @brief Multiply-add of polynomials modulo Q (pure software): D = A * B + C
+ * @description Computes D[i] = (A[i] * B[i] + C[i]) mod Q with a 64-bit intermediate and one
+ *              reduction per coefficient. Inputs in [0, Q); D may alias any input
+ * @param D pointer to output polynomial
+ * @param A pointer to first factor polynomial
+ * @param B pointer to second factor polynomial
+ * @param C pointer to addend polynomial
+ * @return void
  */
 void poly_soft_mult_add(poly *D, const poly *A, const poly *B, const poly *C) {
     size_t i;
@@ -63,10 +66,11 @@ void poly_soft_pointwise_sub(poly *C, const poly *A, const poly *B) {
 
 /**
  * @brief Pointwise multiplication of polynomials (pure software)
- * @description Performs coefficient-wise multiplication: C[i] = (A[i] * B[i]) mod Q. Uses 64-bit arithmetic to prevent overflow during intermediate multiplication
+ * @description Performs coefficient-wise multiplication: C[i] = (A[i] * B[i]) mod Q. Uses 64-bit
+ *              arithmetic to prevent overflow of the intermediate product. C may alias A or B
  * @param C pointer to output polynomial
- * @param A pointer to first input polynomial
- * @param B pointer to second input polynomial
+ * @param A pointer to first input polynomial, coefficients in [0, Q)
+ * @param B pointer to second input polynomial, coefficients in [0, Q)
  * @return void
  */
 void poly_soft_pointwise_mult(poly *C, const poly *A, const poly *B) {

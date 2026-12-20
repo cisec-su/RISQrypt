@@ -5,109 +5,155 @@
 #include "keccak.h"
 #include "util.h"
 
+/* XOF input (seed, nonce). Kept at file scope: Keccak reads it by DMA, so a local copy
+ * of the by-value arguments could be optimized away before the absorb. */
+static uint64_t xof_in[2];
+
 /**
- * @brief Initializes a SHAKE128 stream with seed and nonce.
- * @description Prepares the Keccak-based SHAKE128 state for squeezing pseudorandom bytes.
- * @param seed 64-bit seed value for stream initialization
- * @param nonce 64-bit nonce value for stream initialization
+ * @brief Initialize a SHAKE128 stream with seed, nonce and domain separator
+ * @description Starts the Keccak accelerator in SHAKE128 mode and absorbs seed || nonce (16 bytes)
+ *              and a final word holding poly_ctr and the SHAKE padding. The inputs are copied into
+ *              a file-scope buffer first, because the accelerator reads them by DMA
+ * @param seed 64-bit seed (the Rubato nonce)
+ * @param nonce 64-bit nonce (the Rubato block counter)
+ * @param poly_ctr domain separator, so every polynomial gets an independent stream
+ * @return void
  */
 void rubato_shake128_stream_init(uint64_t seed, uint64_t nonce, uint8_t poly_ctr) {
     volatile uint32_t t;
     keccak_init(SHAKE128_RATE >> 3, KECCAK_MASK_DIS);
-    keccak_absorb((uint32_t*)&seed, NULL, sizeof(uint64_t) >> 2);
-    keccak_absorb((uint32_t*)&nonce, NULL, sizeof(uint64_t) >> 2);
+    xof_in[0] = seed;
+    xof_in[1] = nonce;
+    keccak_absorb((uint32_t*)&xof_in[0], NULL, sizeof(uint64_t) >> 2);
+    keccak_absorb((uint32_t*)&xof_in[1], NULL, sizeof(uint64_t) >> 2);
     t = (SHAKE_PAD << 8) | ((uint32_t)poly_ctr);
     keccak_finish((uint32_t*)&t);
 }
 
 /**
- * @brief Squeezes bytes from the SHAKE128 stream.
- * @description Extracts pseudorandom bytes from the SHAKE128 state.
- * @param dst Output buffer for squeezed bytes
- * @param dst_len Number of bytes to squeeze (must be multiple of 4)
+ * @brief Squeeze bytes from the SHAKE128 stream
+ * @description Reads dst_len pseudorandom bytes from the Keccak accelerator; can be called
+ *              repeatedly
+ * @param dst output buffer (4-byte aligned)
+ * @param dst_len number of bytes to squeeze, must be a multiple of 4
+ * @return void
  */
 void rubato_shake128_squeeze(uint8_t *dst, unsigned int dst_len) {
     keccak_squeeze((uint32_t*) dst, NULL, dst_len >> 2);
 }
 
 /**
- * @brief Squeezes complete SHAKE128 blocks from the stream.
- * @description Extracts multiple SHAKE128 rate-sized blocks of pseudorandom data.
- * @param dst Output buffer for squeezed blocks
- * @param num_blocks Number of SHAKE128 blocks to squeeze
+ * @brief Squeeze full SHAKE128 blocks from the stream
+ * @description Reads num_blocks * SHAKE128_RATE pseudorandom bytes from the Keccak accelerator
+ * @param dst output buffer of num_blocks * SHAKE128_RATE bytes (4-byte aligned)
+ * @param num_blocks number of SHAKE128 blocks to squeeze
+ * @return void
  */
 void rubato_shake128_squeezeblocks(uint8_t *dst, unsigned int num_blocks) {
     keccak_squeeze((uint32_t*) dst, NULL, num_blocks*(SHAKE128_RATE >> 2));
 }
 
 /**
- * @brief Initializes a SHAKE256 stream with seed and nonce.
+ * @brief Initialize a SHAKE256 stream with seed, nonce and domain separator
+ * @description SHAKE256 version of rubato_shake128_stream_init()
+ * @param seed 64-bit seed (the Rubato nonce)
+ * @param nonce 64-bit nonce (the Rubato block counter)
+ * @param poly_ctr domain separator, so every polynomial gets an independent stream
+ * @return void
  */
 void rubato_shake256_stream_init(uint64_t seed, uint64_t nonce, uint8_t poly_ctr) {
     volatile uint32_t t;
     keccak_init(SHAKE256_RATE >> 3, KECCAK_MASK_DIS);
-    keccak_absorb((uint32_t*)&seed, NULL, sizeof(uint64_t) >> 2);
-    keccak_absorb((uint32_t*)&nonce, NULL, sizeof(uint64_t) >> 2);
+    xof_in[0] = seed;
+    xof_in[1] = nonce;
+    keccak_absorb((uint32_t*)&xof_in[0], NULL, sizeof(uint64_t) >> 2);
+    keccak_absorb((uint32_t*)&xof_in[1], NULL, sizeof(uint64_t) >> 2);
     t = (SHAKE_PAD << 8) | ((uint32_t)poly_ctr);
     keccak_finish((uint32_t*)&t);
 }
 
 /**
- * @brief Squeezes bytes from the SHAKE256 stream.
+ * @brief Squeeze bytes from the SHAKE256 stream
+ * @description Reads dst_len pseudorandom bytes from the Keccak accelerator; can be called
+ *              repeatedly
+ * @param dst output buffer (4-byte aligned)
+ * @param dst_len number of bytes to squeeze, must be a multiple of 4
+ * @return void
  */
 void rubato_shake256_squeeze(uint8_t *dst, unsigned int dst_len) {
     keccak_squeeze((uint32_t*) dst, NULL, dst_len >> 2);
 }
 
 /**
- * @brief Squeezes complete SHAKE256 blocks from the stream.
+ * @brief Squeeze full SHAKE256 blocks from the stream
+ * @description Reads num_blocks * SHAKE256_RATE pseudorandom bytes from the Keccak accelerator
+ * @param dst output buffer of num_blocks * SHAKE256_RATE bytes (4-byte aligned)
+ * @param num_blocks number of SHAKE256 blocks to squeeze
+ * @return void
  */
 void rubato_shake256_squeezeblocks(uint8_t *dst, unsigned int num_blocks) {
     keccak_squeeze((uint32_t*) dst, NULL, num_blocks*(SHAKE256_RATE >> 2));
 }
 
 /**
- * @brief Initializes a masked SHAKE128 stream with public seed and nonce.
- * @description Same input as rubato_shake128_stream_init, but Keccak runs in masked mode so
- *              the squeezed output is returned as two Boolean shares (dst_0 ^ dst_1 equals
- *              the unmasked stream). The public inputs are absorbed with keccak_absorb_public.
- * @param seed 64-bit seed value for stream initialization
- * @param nonce 64-bit nonce value for stream initialization
+ * @brief Initialize a masked SHAKE128 stream with public seed, nonce and domain separator
+ * @description Same input as rubato_shake128_stream_init(), but Keccak runs in masked mode, so the
+ *              squeezed output is returned as two Boolean shares (dst_0 ^ dst_1 equals the unmasked
+ *              stream). The public inputs are absorbed with keccak_absorb_public()
+ * @param seed 64-bit seed (the Rubato nonce)
+ * @param nonce 64-bit nonce (the Rubato block counter)
  * @param poly_ctr domain separator
+ * @return void
  */
 void rubato_masked_shake128_stream_init(uint64_t seed, uint64_t nonce, uint8_t poly_ctr) {
     volatile uint32_t t;
     keccak_init(SHAKE128_RATE >> 3, KECCAK_MASK_EN);
-    keccak_absorb_public((uint32_t*)&seed, sizeof(uint64_t) >> 2);
-    keccak_absorb_public((uint32_t*)&nonce, sizeof(uint64_t) >> 2);
+    xof_in[0] = seed;
+    xof_in[1] = nonce;
+    keccak_absorb_public((uint32_t*)&xof_in[0], sizeof(uint64_t) >> 2);
+    keccak_absorb_public((uint32_t*)&xof_in[1], sizeof(uint64_t) >> 2);
     t = (SHAKE_PAD << 8) | ((uint32_t)poly_ctr);
     keccak_finish((uint32_t*)&t);
 }
 
 /**
- * @brief Squeezes Boolean-shared bytes from the masked SHAKE128 stream.
- * @param dst_0 Output buffer for share 0
- * @param dst_1 Output buffer for share 1
- * @param dst_len Number of bytes per share (must be multiple of 4)
+ * @brief Squeeze Boolean-shared bytes from the masked SHAKE128 stream
+ * @description dst_0 ^ dst_1 equals the bytes the unmasked stream would return
+ * @param dst_0 output buffer for share 0 (4-byte aligned)
+ * @param dst_1 output buffer for share 1 (4-byte aligned)
+ * @param dst_len number of bytes per share, must be a multiple of 4
+ * @return void
  */
 void rubato_masked_shake128_squeeze(uint8_t *dst_0, uint8_t *dst_1, unsigned int dst_len) {
     keccak_squeeze((uint32_t*) dst_0, (uint32_t*) dst_1, dst_len >> 2);
 }
 
 /**
- * @brief Initializes a masked SHAKE256 stream with public seed and nonce.
+ * @brief Initialize a masked SHAKE256 stream with public seed, nonce and domain separator
+ * @description SHAKE256 version of rubato_masked_shake128_stream_init()
+ * @param seed 64-bit seed (the Rubato nonce)
+ * @param nonce 64-bit nonce (the Rubato block counter)
+ * @param poly_ctr domain separator
+ * @return void
  */
 void rubato_masked_shake256_stream_init(uint64_t seed, uint64_t nonce, uint8_t poly_ctr) {
     volatile uint32_t t;
     keccak_init(SHAKE256_RATE >> 3, KECCAK_MASK_EN);
-    keccak_absorb_public((uint32_t*)&seed, sizeof(uint64_t) >> 2);
-    keccak_absorb_public((uint32_t*)&nonce, sizeof(uint64_t) >> 2);
+    xof_in[0] = seed;
+    xof_in[1] = nonce;
+    keccak_absorb_public((uint32_t*)&xof_in[0], sizeof(uint64_t) >> 2);
+    keccak_absorb_public((uint32_t*)&xof_in[1], sizeof(uint64_t) >> 2);
     t = (SHAKE_PAD << 8) | ((uint32_t)poly_ctr);
     keccak_finish((uint32_t*)&t);
 }
 
 /**
- * @brief Squeezes Boolean-shared bytes from the masked SHAKE256 stream.
+ * @brief Squeeze Boolean-shared bytes from the masked SHAKE256 stream
+ * @description dst_0 ^ dst_1 equals the bytes the unmasked stream would return
+ * @param dst_0 output buffer for share 0 (4-byte aligned)
+ * @param dst_1 output buffer for share 1 (4-byte aligned)
+ * @param dst_len number of bytes per share, must be a multiple of 4
+ * @return void
  */
 void rubato_masked_shake256_squeeze(uint8_t *dst_0, uint8_t *dst_1, unsigned int dst_len) {
     keccak_squeeze((uint32_t*) dst_0, (uint32_t*) dst_1, dst_len >> 2);

@@ -39,9 +39,7 @@ void test_api() {
     static poly plaintext;
     static poly ciphertext;
     static poly rubato_key;
-    uint64_t nonce;
-    uint64_t block_ctr;  // will be filled by rubato_key_gen
-    uint32_t seed[2] = {1, 1};
+    uint64_t nonce = 0x0123456789ABCDEFULL;
 
     int i;
 

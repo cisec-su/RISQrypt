@@ -105,9 +105,13 @@ const poly K[N] = {
 
 
 /**
- * @brief Applies RUBATO Feistel S-box layer.
- * @param B Output polynomial.
- * @param A Input polynomial.
+ * @brief Rubato Feistel S-box layer
+ * @description Computes B[0] = A[0] and B[i] = (A[i] + A[i-1]^2) mod Q. The input is shifted by one
+ *              position into C = (0, A[0], ..., A[N-1]), squared coefficient-wise on the
+ *              accelerator and added to A. A is copied first, so B may alias A
+ * @param B pointer to output polynomial
+ * @param A pointer to input polynomial
+ * @return void
  */
 void rubato_sbox_feistel(poly *B, const poly *A) {
     uint32_t C[N+1];
@@ -121,9 +125,14 @@ void rubato_sbox_feistel(poly *B, const poly *A) {
 }
 
 /**
- * @brief Applies RUBATO linear layer A = M * B * M_transpoze over Z_q.
- * @param A Output polynomial.2
- * @param B Input polynomial.
+ * @brief Rubato linear layer A = M * B * M^T over Z_Q (v0)
+ * @description Reference version, selected with RUBATO_USE_LINEAR_LAYER_V0. B is read as a V x V
+ *              matrix. Uses the precomputed N x N matrix K = M (kron) M, so every output
+ *              coefficient is one dot product of B with a row of K (ntt_lite_pwm + ntt_lite_sum). B
+ *              is copied first, so A may alias B
+ * @param A pointer to output polynomial
+ * @param B pointer to input polynomial
+ * @return void
  */
 void rubato_linear_layer_v0(poly *A, const poly *B) {
     size_t i;
@@ -140,9 +149,12 @@ void rubato_linear_layer_v0(poly *A, const poly *B) {
 }
 
 /**
- * @brief Applies RUBATO linear layer A = M * B * M_transpoze over Z_q.
- * @param A Output polynomial.
- * @param B Input polynomial.
+ * @brief Rubato linear layer A = M * B * M^T over Z_Q
+ * @description B is read as a V x V matrix. Computes temp = B * M^T and then A = M * temp with two
+ *              ntt_lite_matmul() calls. A may alias B
+ * @param A pointer to output polynomial
+ * @param B pointer to input polynomial
+ * @return void
  */
 void rubato_linear_layer(poly *A, const poly *B) {
     poly temp;
@@ -152,12 +164,19 @@ void rubato_linear_layer(poly *A, const poly *B) {
 
 
 /**
- * @brief Generates one RUBATO keystream block.
- * @param ciphertext Output polynomial.
- * @param plaintext  Input polynomial to XOR with the keystream.
- * @param key        Secret key polynomial.
- * @param nonce      64-bit nonce.
- * @param block_ctr  64-bit block counter.
+ * @brief Encrypt one Rubato block
+ * @description Starts from state = RUBATO_STATE_INIT and runs RUBATO_R rounds of add-round-key
+ *              (state = rc_r * key + state), linear layer and Feistel S-box, followed by a final
+ *              linear layer. Then computes ciphertext = rc_R * key + state + plaintext + noise (mod
+ *              Q). The round constants rc_r come from poly_uniform() with poly_ctr = r, the noise
+ *              from RUBATO_POLY_GETNOISE with poly_ctr = RUBATO_R + 1. All N coefficients are
+ *              produced; truncation to RUBATO_OUTPUTSIZE is left to the caller
+ * @param ciphertext pointer to output polynomial, all N coefficients in [0, Q)
+ * @param plaintext pointer to input plaintext polynomial, coefficients in [0, Q)
+ * @param key pointer to secret key polynomial, coefficients in [0, Q) (not modified)
+ * @param nonce 64-bit nonce
+ * @param block_ctr 64-bit block counter
+ * @return void
  */
 void rubato_encrypt(poly *ciphertext, const poly *plaintext, poly *key, uint64_t nonce, uint64_t block_ctr){
 
@@ -188,13 +207,15 @@ void rubato_encrypt(poly *ciphertext, const poly *plaintext, poly *key, uint64_t
 
 }
 
-/*
- * @brief Generate constant key, nonce and block counter values for tests
- * @param key[out]        buffer of N coefficients (int32_t) to receive the key
- * @param nonce[out]      pointer to receive the nonce value (may be NULL)
- * @param block_ctr[out]  pointer to receive the block counter (may be NULL)
- *
- * The values returned are fixed constants defined in the implementation.
+/**
+ * @brief Fill a fixed test key, nonce and block counter
+ * @description Not a real key generation: returns constant values for tests and benchmarks (key =
+ *              all ones, nonce = 0x123456789, block_ctr = 0). Any pointer may be NULL, in which
+ *              case that value is skipped
+ * @param key pointer to output key polynomial, or NULL
+ * @param nonce pointer to output nonce, or NULL
+ * @param block_ctr pointer to output block counter, or NULL
+ * @return void
  */
 void rubato_key_gen(poly *key, uint64_t *nonce, uint64_t *block_ctr){
     size_t i;

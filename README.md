@@ -10,11 +10,11 @@ RISQrypt is a hardware/software co-design framework targeting efficient implemen
 - CRYSTALS-Kyber (ML-KEM)
 - CRYSTALS-Dilithium (ML-DSA)
 - PASTA-3 (Transciphering algorithm for Fully Homomorphic Encryption)
+- Rubato (Transciphering algorithm for Fully Homomorphic Encryption)
 
 ## 🚀 Coming Soon
 - SPHINCS+ (SLH-DSA)
 - Falcon (FN-DSA)
-- Rubato (Transciphering algorithm for Fully Homomorphic Encryption)
 
 ---
 
@@ -91,6 +91,42 @@ python3 sdk/toolchain/bootloader.py -f fw/test/pasta_test/pasta_test
 
 ---
 
+### 🔐 Rubato Test
+
+Rubato has two implementations:
+- **HW/SW co-design** (`fw/src/rubato`): uses the NTT-Lite accelerator
+- **Software only** (`fw/src/rubato_sw`)
+
+Pick the parameter set (`PARAM_80_S`, `PARAM_80_L`, `PARAM_128_S`, `PARAM_128_L`)
+and XOF (`XOF_SHAKE128`, `XOF_SHAKE256`) in the `params.h` of each implementation.
+`fw/src/rubato_sw/params.h` also supports `PARAM_80_M` and `PARAM_128_M`.
+
+HW/SW co-design:
+```bash
+cd fw/test/rubato_test
+make
+cd ../../../
+python3 sdk/toolchain/bootloader.py -f fw/test/rubato_test/rubato_test
+```
+
+Software only:
+```bash
+cd fw/test/rubato_sw_test
+make
+cd ../../../
+python3 sdk/toolchain/bootloader.py -f fw/test/rubato_sw_test/rubato_sw_test
+```
+
+To build and run every parameter set and XOF combination in one go,
+use `run_all_configs.sh`. It restores `params.h` when it finishes and writes
+its results to `logs/run_all_configs.summary`:
+```bash
+cd fw/test/rubato_test            # or fw/test/rubato_sw_test
+PORT=/dev/ttyUSB1 ./run_all_configs.sh
+```
+
+---
+
 ## ⏱ Benchmarking
 
 Performance benchmarks measure execution time of cryptographic operations.
@@ -126,6 +162,20 @@ cd fw/benchmark/time_perf/pasta_time_perf
 make
 cd ../../../../
 python3 sdk/toolchain/bootloader.py -f fw/benchmark/time_perf/pasta_time_perf/pasta_time_perf
+```
+
+---
+
+### 📊 Rubato Time Benchmark
+
+Measures key generation, unmasked and masked encryption, each Rubato layer
+and the XOF. The parameter set is taken from `fw/src/rubato/params.h`.
+
+```bash
+cd fw/benchmark/time_perf/rubato_time_perf
+make
+cd ../../../../
+python3 sdk/toolchain/bootloader.py -f fw/benchmark/time_perf/rubato_time_perf/rubato_time_perf
 ```
 
 ## 👤

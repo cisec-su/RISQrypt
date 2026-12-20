@@ -1,3 +1,10 @@
+################################################################
+# Author    : Ahmet MALAL
+# Date      : 01.12.2026
+# Project   : Python Implementation of Rubato Algorithm
+# File      : rubato.py
+################################################################
+
 """Simplified Rubato reference in Python.
 
 Selectable configurations:

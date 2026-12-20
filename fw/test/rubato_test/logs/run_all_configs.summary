@@ -1,9 +1,9 @@
 PARAM           XOF             RESULT       UNMASKED_CYCLES      MASKED_CYCLES       
-PARAM_80_S      XOF_SHAKE128    PASS         cycle=11182          masked_cycle=32551  
-PARAM_80_S      XOF_SHAKE256    PASS         cycle=11337          masked_cycle=32671  
-PARAM_80_L      XOF_SHAKE128    PASS         cycle=59023          masked_cycle=118463 
-PARAM_80_L      XOF_SHAKE256    PASS         cycle=58993          masked_cycle=118433 
-PARAM_128_S     XOF_SHAKE128    PASS         cycle=19938          masked_cycle=47611  
-PARAM_128_S     XOF_SHAKE256    PASS         cycle=20063          masked_cycle=47701  
-PARAM_128_L     XOF_SHAKE128    PASS         cycle=59418          masked_cycle=122826 
-PARAM_128_L     XOF_SHAKE256    PASS         cycle=59388          masked_cycle=122796 
+PARAM_80_S      XOF_SHAKE128    PASS         cycle=5179           masked_cycle=15143  
+PARAM_80_S      XOF_SHAKE256    PASS         cycle=5334           masked_cycle=15263  
+PARAM_80_L      XOF_SHAKE128    PASS         cycle=10175          masked_cycle=20855  
+PARAM_80_L      XOF_SHAKE256    PASS         cycle=10145          masked_cycle=20825  
+PARAM_128_S     XOF_SHAKE128    PASS         cycle=9251           masked_cycle=21446  
+PARAM_128_S     XOF_SHAKE256    PASS         cycle=9376           masked_cycle=21531  
+PARAM_128_L     XOF_SHAKE128    PASS         cycle=10570          masked_cycle=24521  
+PARAM_128_L     XOF_SHAKE256    PASS         cycle=10540          masked_cycle=24491  

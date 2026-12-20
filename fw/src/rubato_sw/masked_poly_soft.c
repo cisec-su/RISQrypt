@@ -8,11 +8,14 @@
 static uint64_t g_masked_poly_rng_ctr = 1u;
 
 /**
- * @brief Masked polynomial multiplication (software, two-share)
- * @description Computes C = A * B with two-share masking using random refreshing: c0 = a0*b0 - r; c1 = (a0*b1) + (a1*b0) + (a1*b1) + r. Where random r is generated from a PRNG for security refreshing
+ * @brief Masked two-share multiplication (pure software)
+ * @description Computes C = A * B (mod Q, coefficient-wise) as c0 = a0*b0 - r and c1 = a0*b1 +
+ *              a1*b0 + a1*b1 + r. The mask r comes from rubato_soft_poly_uniform() with a fixed
+ *              nonce and an incrementing global counter, i.e. a deterministic PRNG. A and B may be
+ *              the same object (S-box square); no extra refresh is done in that case
  * @param C pointer to output masked polynomial
- * @param A pointer to first input masked polynomial
- * @param B pointer to second input masked polynomial
+ * @param A pointer to first input masked polynomial, shares in [0, Q)
+ * @param B pointer to second input masked polynomial, shares in [0, Q)
  * @return void
  */
 void masked_poly_soft_mult(masked_poly *C, const masked_poly *A, const masked_poly *B) {
@@ -112,10 +115,12 @@ void masked_poly_soft_add_unmasked(masked_poly *r, const poly *a, const masked_p
 }
 
 /**
- * @brief Masked polynomial mask (software)
- * @description Creates two-share masking: r0 = random, r1 = a - r0
+ * @brief Mask a polynomial into arithmetic shares (pure software)
+ * @description The first MASKING_N - 1 shares are random polynomials from
+ *              rubato_soft_poly_uniform() (deterministic PRNG, see masked_poly_soft_mult); the last
+ *              share is a minus their sum (mod Q), so all shares add up to a
  * @param r pointer to output masked polynomial
- * @param a pointer to input unmasked polynomial
+ * @param a pointer to input unmasked polynomial, coefficients in [0, Q)
  * @return void
  */
 void masked_poly_soft_mask(masked_poly *r, const poly *a) {
@@ -142,10 +147,11 @@ void masked_poly_soft_mask(masked_poly *r, const poly *a) {
 }
 
 /**
- * @brief Masked polynomial unmask (software)
- * @description Recovers unmasked value: a = r0 + r1
- * @param a pointer to output unmasked polynomial
- * @param r pointer to input masked polynomial
+ * @brief Recover the unmasked polynomial from its shares (pure software)
+ * @description Computes a = sum of r.share[j] (mod Q) with a conditional subtraction after each
+ *              addition
+ * @param a pointer to output unmasked polynomial, coefficients in [0, Q)
+ * @param r pointer to input masked polynomial, shares in [0, Q)
  * @return void
  */
 void masked_poly_soft_unmask(poly *a, const masked_poly *r) {

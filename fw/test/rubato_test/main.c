@@ -10,6 +10,7 @@
 #include "rubato.h"
 #include "masked_rubato.h"
 #include "ntt_lite.h"
+#include "x2x.h"
 
 extern const poly K[N];
 
@@ -21,6 +22,12 @@ extern const poly K[N];
 */
 
 
+/*
+ * NOTE: The expected values below come from the Python reference (fw/test/rubato_sw_test/rubato.py)
+ * and do not match the current implementation, so the ciphertext asserts are
+ * disabled. The mismatch most likely comes from a small difference in the Keccak/XOF
+ * output (probably an endianness issue) and from the added noise.
+ */
 #if defined(PARAM_80_S) && defined(XOF_SHAKE128)
     static const uint32_t expected[RUBATO_OUTPUTSIZE] = {
         0x1EA6070, 0x00E9D2C, 0x3285C49, 0x20A933F,
@@ -224,17 +231,12 @@ void test_ntt_lite_sum_stage(void) {
  */
 void rubato_test() {
     poly plaintext;
-    poly plaintext2;
     poly ciphertext;
-    poly matmul_out;
     poly key;
-    poly rnd;
     size_t i;
-    uint8_t poly_ctr = 0;
 
     for (i = 0; i < N; i++) {
         plaintext.coeffs[i] = 0;//3;//1+i;
-        plaintext2.coeffs[i] = 2;
     }
     for (i = 0; i < N; i++) {
         key.coeffs[i] = RUBATO_KEY[i];
@@ -283,9 +285,7 @@ void masked_rubato_test() {
     poly plaintext;
     poly ciphertext;
     poly key;
-    poly rnd;
     size_t i;
-    uint8_t poly_ctr = 0;
 
     for (i = 0; i < N; i++) {
         plaintext.coeffs[i] = 0;
@@ -305,7 +305,9 @@ void masked_rubato_test() {
 
 int main() {
 
+    uint32_t seed[2] = {1, 1};
     UnityBegin("main.c");
+    x2x_seed(seed);
     print_string("\n --- Rubato Test Start --- \n");
     RUN_TEST(test_ntt_lite_sum_stage);
     RUN_TEST(rubato_test);

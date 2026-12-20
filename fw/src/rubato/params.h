@@ -5,12 +5,12 @@
 
 /* Select one parameter set: PARAM_80_S, PARAM_80_L,
  *                           PARAM_128_S, PARAM_128_L */
-#define PARAM_128_S
+#define PARAM_80_S
 /* Select XOF: XOF_SHAKE128, XOF_SHAKE256 */
-#define XOF_SHAKE256
+#define XOF_SHAKE128
 /* Select legacy v0 or the optimized implementation for each operation. */
-#define RUBATO_USE_LINEAR_LAYER_V0 1
-#define RUBATO_USE_POLY_GETNOISE_V0 1
+#define RUBATO_USE_LINEAR_LAYER_V0 0
+#define RUBATO_USE_POLY_GETNOISE_V0 0
 #define RUBATO_USE_MASKED_POLY_GETNOISE_V0 RUBATO_USE_POLY_GETNOISE_V0
 
 #if RUBATO_USE_POLY_GETNOISE_V0

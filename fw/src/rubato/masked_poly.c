@@ -11,9 +11,10 @@
 #include <stddef.h>
 
 /**
- * @brief Convert unmasked polynomial to masked form with two shares
- * @description Creates a two-share masking of polynomial a by calling the gadget function masked_gadgets_mask_poly. The result r = r0 + r1 where r0 + r1 ≡ a (mod Q) and r0, r1 are statistically independent
- * @param r pointer to output masked polynomial (two shares)
+ * @brief Convert an unmasked polynomial to two arithmetic shares
+ * @description Calls masked_gadgets_mask_poly(): r.share[0] + r.share[1] = a (mod Q), each share on
+ *              its own uniformly random
+ * @param r pointer to output masked polynomial
  * @param a pointer to input unmasked polynomial
  * @return void
  */
@@ -22,9 +23,11 @@ void masked_poly_mask(masked_poly *r, const poly *a) {
 }
 
 /**
- * @brief Add unmasked polynomial to masked polynomial
- * @description Computes r = a + b where a is unmasked and b is masked. The unmasked value is added only to the first share: r.share[0] = a + b.share[0]; r.share[i] = b.share[i] for i > 0
- * @param r pointer to output masked polynomial
+ * @brief Add an unmasked polynomial to a masked polynomial
+ * @description Computes r = a + b (mod Q). The public value only shifts the share sum, so it is
+ *              added to the first share: r.share[0] = a + b.share[0]. The other shares of r are not
+ *              written, so call it in place (r == b), as masked_rubato_encrypt() does
+ * @param r pointer to output masked polynomial (should alias b)
  * @param a pointer to input unmasked polynomial
  * @param b pointer to input masked polynomial
  * @return void
@@ -35,7 +38,8 @@ void masked_poly_add_unmasked(masked_poly *r, const poly *a, const masked_poly *
 
 /**
  * @brief Add two masked polynomials
- * @description Performs masked addition: r = a + b. Works on masked shares independently: r.share[i] = a.share[i] + b.share[i] for all shares i. This preserves the masking structure since addition is linear
+ * @description Computes r = a + b (mod Q) share-wise: r.share[i] = a.share[i] + b.share[i].
+ *              Addition is linear, so the shares are never combined. r may alias a or b
  * @param r pointer to output masked polynomial
  * @param a pointer to first input masked polynomial
  * @param b pointer to second input masked polynomial
@@ -55,11 +59,13 @@ void masked_poly_add(masked_poly *r, const masked_poly *a, const masked_poly *b)
 }
 
 /**
- * @brief Masked multiplication by constant (2) with addition
- * @description Computes r = CONST * a + b where CONST is currently bound to 2. Applies the constant multiplication to each share independently, then adds b: r.share[i] = CONST * a.share[i] + b.share[i] for all shares
+ * @brief Masked multiply by a constant and add: r = CONST * a + b
+ * @description Share-wise r.share[i] = (CONST * a.share[i] + b.share[i]) mod Q, where CONST is the
+ *              value previously loaded into the accelerator's bound register with
+ *              ntt_lite_set_bound(). Kept from the Pasta implementation; not used by Rubato
  * @param r pointer to output masked polynomial
- * @param a pointer to first input masked polynomial (to be multiplied by CONST)
- * @param b pointer to second input masked polynomial (addend)
+ * @param a pointer to masked polynomial multiplied by CONST
+ * @param b pointer to masked addend polynomial
  * @return void
  */
 void masked_poly_mult_add_const(masked_poly *r, const masked_poly *a, const masked_poly *b){
@@ -84,8 +90,8 @@ void masked_poly_mult_add_const(masked_poly *r, const masked_poly *a, const mask
 }
 
 /**
- * @brief Recover unmasked polynomial from masked form
- * @description Reconstructs the unmasked polynomial by summing all shares: a = sum(r.share[i]) for i in 0..MASKING_N-1. Uses the hardware accelerator for efficient addition
+ * @brief Recover the unmasked polynomial from its shares
+ * @description Computes a = sum of r.share[i] (mod Q) on the accelerator
  * @param a pointer to output unmasked polynomial
  * @param r pointer to input masked polynomial
  * @return void
@@ -115,8 +121,11 @@ void masked_poly_unmask(poly *a, const masked_poly *r) {
 }
 
 /**
- * @brief Masked two-share multiplication with refreshing
- * @description Computes C = A * B with two-share masking using random refreshing: c0 = a0*b0 - r; c1 = (a0*b1) + (a1*b0) + (a1*b1) + r. Where random r is generated from a PRNG for security refreshing. Uses hardware accelerator for pointwise multiplication (ntt_lite_pwm)
+ * @brief Masked two-share multiplication with a fresh refresh mask
+ * @description Computes C = A * B (mod Q, coefficient-wise) as c0 = a0*b0 - r and c1 = a0*b1 +
+ *              a1*b0 + a1*b1 + r, where r is read from the x2x PRNG on every call (after
+ *              masked_gadgets_init_q()). A and B must have independent shares; refresh one of them
+ *              first when squaring
  * @param C pointer to output masked polynomial
  * @param A pointer to first input masked polynomial
  * @param B pointer to second input masked polynomial
@@ -151,7 +160,8 @@ void masked_poly_mult_mm(masked_poly *C, const masked_poly *A, const masked_poly
 
 /**
  * @brief Masked polynomial squaring
- * @description Computes B = A^2 using masked multiplication with affine transformation from gadgets. Internally computes CC = x2x_a_ref(A) and then calls masked_poly_mult_mm(B, A, CC)
+ * @description Computes B = A^2 as masked_poly_mult_mm(A, refresh(A)), where the refresh is
+ *              masked_gadgets_x2x_a_ref(). Kept from the Pasta implementation; not used by Rubato
  * @param B pointer to output masked polynomial
  * @param A pointer to input masked polynomial
  * @return void
@@ -164,7 +174,8 @@ void masked_poly_square(masked_poly *B, const masked_poly *A) {
 
 /**
  * @brief Masked polynomial cubing
- * @description Computes B = A^3 by first computing BB = A^2 (via masked_poly_square), then computing B = A * BB (via masked_poly_mult_mm)
+ * @description Computes BB = A * refresh(A) = A^2 and then B = A * BB with masked_poly_mult_mm().
+ *              Kept from the Pasta implementation; not used by Rubato
  * @param B pointer to output masked polynomial
  * @param A pointer to input masked polynomial
  * @return void
@@ -178,12 +189,14 @@ void masked_poly_cube(masked_poly *B, const masked_poly *A) {
 }
 
 /**
- * @brief Masked multiply-accumulate: D = A*B + C
- * @description Performs masked multiply-accumulate operation. First applies affine transformation to C, then computes D = A*B + C using masked multiplication and addition operations. Used for efficient Feistel computation
+ * @brief Masked multiply-accumulate: D = A * B + C
+ * @description Computes d0 = a0*b0 + c0 and d1 = a0*b1 + a1*b0 + a1*b1 + c1 (mod Q). No fresh
+ *              randomness is drawn: the shares of C act as the mask, so A and B must have
+ *              independent shares (the Feistel S-box refreshes one operand first)
  * @param D pointer to output masked polynomial
  * @param A pointer to first input masked polynomial
  * @param B pointer to second input masked polynomial
- * @param C pointer to third input masked polynomial (addend)
+ * @param C pointer to masked addend polynomial
  * @return void
  */
 void masked_poly_mac( masked_poly *D, const masked_poly *A, const masked_poly *B, const masked_poly *C){ //affine transform
@@ -208,11 +221,13 @@ void masked_poly_mac( masked_poly *D, const masked_poly *A, const masked_poly *B
 }
 
 /**
- * @brief Shift masked polynomial left by specified number of positions
- * @description Shifts each share of polynomial A left by shift_count positions, padding with zeros at the beginning: B = [0, 0, ..., 0, A[0], A[1], ..., A[N-shift_count-1]]. Used in Feistel and other operations requiring coefficient alignment
- * @param B pointer to output masked polynomial (shifted)
+ * @brief Shift every share of a masked polynomial towards higher coefficient indices
+ * @description B[i] = A[i - shift_count] for i >= shift_count and B[i] = 0 below, in every share: B
+ *              = [0, ..., 0, A[0], ..., A[N - shift_count - 1]]. Used by the Feistel S-box. B must
+ *              not alias A
+ * @param B pointer to output masked polynomial
  * @param A pointer to input masked polynomial
- * @param shift_count number of positions to shift left (number of leading zeros)
+ * @param shift_count number of positions to shift (number of leading zeros)
  * @return void
  */
 void masked_poly_right_shift(masked_poly *B, const masked_poly *A, size_t shift_count) {
@@ -226,13 +241,15 @@ void masked_poly_right_shift(masked_poly *B, const masked_poly *A, size_t shift_
 
 
 /**
- * @brief Masked multiply-add with unmasked multiplicand: D = a*B + C
- * @description Computes D = a*B + C where a is an unmasked (public) polynomial and B, C are masked polynomials. Because a is public, pointwise multiplication is linear in each share and requires no refresh randomness: d.share[i] = a * b.share[i] + c.share[i] for every share i. Uses ntt_lite_pwm for pointwise multiplication and ntt_lite_add for the accumulation, chaining through the accelerator I/O registers
+ * @brief Masked multiply-add with a public factor: d = a * b + c
+ * @description a is unmasked (public), b and c are masked (_umm = unmasked, masked, masked).
+ *              Multiplying by a public value is linear, so no refresh randomness is needed:
+ *              d.share[i] = (a * b.share[i] + c.share[i]) mod Q for every share. Used for the
+ *              add-round-key step; d may alias b or c
  * @param d pointer to output masked polynomial
- * @param a pointer to unmasked input polynomial (public multiplicand)
- * @param b pointer to input masked polynomial (multiplicand)
- * @param c pointer to input masked polynomial (addend)
- * _umm represents the case where the FIRST input is unmasked, SECOND and THIRD inputs are masked.
+ * @param a pointer to unmasked factor polynomial (round constant)
+ * @param b pointer to masked factor polynomial (key)
+ * @param c pointer to masked addend polynomial (state)
  * @return void
  */
 void masked_poly_mult_add_umm(masked_poly *d, poly *a,const masked_poly *b, const masked_poly *c){
@@ -246,12 +263,12 @@ void masked_poly_mult_add_umm(masked_poly *d, poly *a,const masked_poly *b, cons
 
 
 /**
- * @brief Masked noise sampling, masked counterpart of poly_getnoise()
- * @description Runs the same XOF stream as poly_getnoise() in masked Keccak mode, which
- *              returns Boolean shares of the MASKED_NOISE_BYTES random bytes, and sums
- *              cbd_d/2 masked_cbd2 samples (cbd2 only, e.g. cbd_d = 40 -> 20 x cbd2).
- *              Same distribution as poly_getnoise(), but since the unmasked version groups the
- *              bytes into cbd3/cbd2 samples, the sampled values differ from it
+ * @brief Masked noise sampling, masked counterpart of poly_getnoise_v0() (v0)
+ * @description Reference version, selected with RUBATO_USE_MASKED_POLY_GETNOISE_V0. Runs the same
+ *              XOF stream in masked Keccak mode, which returns Boolean shares of MASKED_NOISE_BYTES
+ *              random bytes, and sums cbd_d/2 masked_cbd2 samples (cbd2 only, e.g. cbd_d = 40 -> 20
+ *              x cbd2). Same distribution as poly_getnoise_v0(), but because the unmasked version
+ *              groups the bytes into cbd3/cbd2 samples, the sampled values differ from it
  * @param e pointer to output masked noise polynomial
  * @param nonce 64-bit nonce
  * @param block_ctr 64-bit block counter
@@ -277,6 +294,21 @@ void masked_poly_getnoise_v0(masked_poly *e, uint64_t nonce, uint64_t block_ctr,
 }
 
 
+/**
+ * @brief Masked noise sampling, masked counterpart of poly_getnoise()
+ * @description Runs the same XOF stream in masked Keccak mode, so the random bits arrive as Boolean
+ *              shares and the noise never exists unmasked. The samples are produced with
+ *              masked_cbd2_n() and masked_cbd2_sum_stage_n() in the same layout as poly_getnoise().
+ *              For PARAM_80_S, PARAM_80_L and PARAM_128_S both versions use only cbd2, so the noise
+ *              is identical to poly_getnoise(). For PARAM_128_L poly_getnoise() uses 2 x cbd3 while
+ *              this version uses 3 x cbd2 (128 cbd2 summed in pairs + 64 cbd2): same distribution,
+ *              different values
+ * @param e pointer to output masked noise polynomial
+ * @param nonce 64-bit nonce
+ * @param block_ctr 64-bit block counter
+ * @param poly_ctr XOF domain separator, must differ from the poly_uniform counters
+ * @return void
+ */
 void masked_poly_getnoise(masked_poly *e, uint64_t nonce, uint64_t block_ctr, uint8_t poly_ctr) {
 #if defined(PARAM_80_S)
     uint32_t random[MASKING_N][160 / sizeof(uint32_t)];
@@ -354,7 +386,7 @@ void masked_poly_getnoise(masked_poly *e, uint64_t nonce, uint64_t block_ctr, ui
     masked_rubato_stream_init(nonce, block_ctr, poly_ctr);
     masked_rubato_stream_squeeze((uint8_t *)random[0], (uint8_t *)random[1], sizeof(random[0]));
 
-    masked_cbd2_sum_stage_n((uint32_t *[MASKING_N]){reduced128[0], reduced128[1]}, random_share, 128, 7, 1);
+    masked_cbd2_sum_stage_n((uint32_t *[MASKING_N]){reduced128[0], reduced128[1]}, random_share, 128, 7, 0);
 
     ntt_lite_set_ctrl(6, LOGQ, NTT_LITE_MODE_SINGLE);
     masked_cbd2_n(cbd64_share, random64_share, 64);

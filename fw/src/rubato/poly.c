@@ -7,8 +7,15 @@
 #include "ntt_lite.h"
 #include "util.h"
 
-#define INV2 0x8001 
-
+/**
+ * @brief Configure the NTT-lite accelerator for Rubato arithmetic modulo Q
+ * @description Loads Q, the Barrett constant mu = floor(2^64 / Q), log2(N) (4 for N=16, 6 for
+ *              N=64), LOGQ and inv2 = (Q + 1) / 2 into the accelerator in single mode, then sets
+ *              the bound register to 0 so that ntt_lite_add_const() acts as a plain copy. Must be
+ *              called before any other hardware polynomial operation; rubato_encrypt() and
+ *              masked_rubato_encrypt() call it first
+ * @return void
+ */
 void poly_init_q(void) {
     const uint32_t q = (uint32_t)Q;
     /* mu = floor(2^64 / Q), split as mu[0]=low32 and mu[1]=high32 for ntt_lite_load_q */
@@ -38,8 +45,9 @@ void poly_init_q(void) {
 
 
 /**
- * @brief Add two polynomials with no modular reduction
- * @description Performs element-wise addition of polynomial coefficients using the hardware accelerator
+ * @brief Add two polynomials modulo Q
+ * @description Coefficient-wise addition c[i] = (a[i] + b[i]) mod Q on the hardware accelerator.
+ *              Inputs and output are in [0, Q); c may alias a or b
  * @param c pointer to output polynomial
  * @param a pointer to first summand polynomial
  * @param b pointer to second summand polynomial
@@ -51,8 +59,9 @@ void poly_add(poly *c, const poly *a, const poly *b) {
 
 
 /**
- * @brief Subtract two polynomials with no modular reduction
- * @description Performs element-wise subtraction (c = a - b) using the hardware accelerator
+ * @brief Subtract two polynomials modulo Q
+ * @description Coefficient-wise subtraction c[i] = (a[i] - b[i]) mod Q on the hardware accelerator.
+ *              Inputs and output are in [0, Q); c may alias a or b
  * @param c pointer to output polynomial
  * @param a pointer to minuend polynomial
  * @param b pointer to subtrahend polynomial
@@ -63,8 +72,10 @@ void poly_sub(poly *c, const poly *a, const poly *b) {
 }
 
 /**
- * @brief Pointwise multiplication of polynomials in NTT domain
- * @description Performs coefficient-wise multiplication using the hardware accelerator. Result is automatically multiplied by 2^{-32} for NTT inverse scaling
+ * @brief Coefficient-wise multiplication of two polynomials modulo Q
+ * @description Computes c[i] = (a[i] * b[i]) mod Q on the hardware accelerator (Barrett reduction,
+ *              no Montgomery factor). No NTT is involved: Rubato works directly on the coefficient
+ *              vector. c may alias a or b
  * @param c pointer to output polynomial
  * @param a pointer to first input polynomial
  * @param b pointer to second input polynomial
@@ -75,12 +86,15 @@ void poly_pointwise(poly *c, const poly *a, const poly *b) {
 }
 
 /**
- * @brief Computes D[i] = A[i] * B[i] + C[i] modulo Q for a raw coefficient span.
- * @param D Output polynomial.
- * @param A First input coefficient pointer.
- * @param B Second input coefficient pointer.
- * @param C Addend polynomial.
- * @param count Number of coefficients to process.
+ * @brief Multiply-add of polynomials modulo Q: D = A * B + C
+ * @description Computes D[i] = (A[i] * B[i] + C[i]) mod Q. The product stays in the accelerator and
+ *              is chained directly into the addition, so it is never written to memory. Used for
+ *              the add-round-key step (state = rc * key + state); D may alias any input
+ * @param D pointer to output polynomial
+ * @param A pointer to first factor polynomial
+ * @param B pointer to second factor polynomial
+ * @param C pointer to addend polynomial
+ * @return void
  */
 void poly_mult_add(poly *D, const poly *A, const poly *B, const poly *C) {
     ntt_lite_pwm(NTT_LITE_OUTPUT_DIS, A->coeffs, B->coeffs); // tmp = A * B
@@ -91,13 +105,19 @@ void poly_mult_add(poly *D, const poly *A, const poly *B, const poly *C) {
 #define POLY_UNIFORM_WORDS  ((POLY_UNIFORM_BLOCKS * RUBATO_STREAM_BLOCKBYTES) / 4)
 
 /**
- * @brief Sample one polynomial uniformly mod Q from a fresh XOF stream.
- *
- * Initializes the stream from (nonce, block_ctr, poly_ctr) so distinct
- * poly_ctr values yield independent polynomials. Configures NTT-lite for
- * rejection sampling (bound=Q, inv2=POLY_UNIFORM_WORDS), consumes
- * POLY_UNIFORM_BLOCKS stream blocks, and restores bound=0 on exit so
- * subsequent non-rejsamp HW ops see the expected state.
+ * @brief Sample a polynomial uniformly modulo Q (round constants)
+ * @description Initializes a fresh XOF stream from (nonce, block_ctr, poly_ctr), squeezes
+ *              POLY_UNIFORM_BLOCKS rate blocks and rejection-samples them on the accelerator:
+ *              LOGQ-bit candidates are accepted if they are smaller than Q, until N coefficients
+ *              are filled. The bound register is set to Q and inv2 to the number of input words for
+ *              the rejection sampling, and the bound is reset to 0 afterwards so that later
+ *              hardware operations see the expected state
+ * @param p pointer to output polynomial, coefficients in [0, Q)
+ * @param nonce 64-bit nonce
+ * @param block_ctr 64-bit block counter
+ * @param poly_ctr XOF domain separator; the round index, so every round gets an independent
+ *                 polynomial
+ * @return void
  */
 void poly_uniform(poly *p, uint64_t nonce, uint64_t block_ctr, uint8_t poly_ctr) {
     uint32_t buf[POLY_UNIFORM_WORDS];
@@ -127,11 +147,12 @@ void poly_uniform(poly *p, uint64_t nonce, uint64_t block_ctr, uint8_t poly_ctr)
 #endif
 
 /**
- * @brief Sample a noise polynomial from a centered binomial distribution with parameter cbd_d
- * @description Initializes a fresh XOF stream with (nonce, block_ctr, poly_ctr), squeezes
- *              NOISE_BYTES and sums NOISE_CBD3_CNT cbd3 and NOISE_CBD2_CNT cbd2 samples
- *              (e.g. cbd_d = 40 -> 12 x cbd3 + 2 x cbd2, cbd_d = 6 -> 2 x cbd3)
- * @param e pointer to output noise polynomial
+ * @brief Sample a noise polynomial from a centered binomial distribution with parameter cbd_d (v0)
+ * @description Reference version, selected with RUBATO_USE_POLY_GETNOISE_V0. Initializes a fresh
+ *              XOF stream with (nonce, block_ctr, poly_ctr), squeezes NOISE_BYTES and sums
+ *              NOISE_CBD3_CNT cbd3 and NOISE_CBD2_CNT cbd2 samples of N coefficients each (e.g.
+ *              cbd_d = 40 -> 12 x cbd3 + 2 x cbd2, cbd_d = 6 -> 2 x cbd3)
+ * @param e pointer to output noise polynomial, coefficients mod Q
  * @param nonce 64-bit nonce
  * @param block_ctr 64-bit block counter
  * @param poly_ctr XOF domain separator, must differ from the poly_uniform counters
@@ -167,6 +188,24 @@ void poly_getnoise_v0(poly *e, uint64_t nonce, uint64_t block_ctr, uint8_t poly_
     }
 }
 
+/**
+ * @brief Sample a noise polynomial from a centered binomial distribution with parameter cbd_d
+ * @description Same distribution as poly_getnoise_v0(), with fewer accelerator calls: one large
+ *              batch of cbd samples is drawn with a wider accelerator size and neighbouring samples
+ *              are summed with ntt_lite_sum_stage(). Per parameter set:
+ *              PARAM_80_S (cbd_d = 40): 256 cbd2 summed 16 per coefficient + 64 cbd2 summed 4 per
+ *              coefficient (20 x cbd2);
+ *              PARAM_80_L (cbd_d = 2): 64 cbd2, one per coefficient;
+ *              PARAM_128_S (cbd_d = 36): 256 cbd2 summed 16 per coefficient + 2 x 16 cbd2 (18 x
+ *              cbd2);
+ *              PARAM_128_L (cbd_d = 6): 2 x 64 cbd3 (2 x cbd3).
+ *              The accelerator size is set back to N before returning
+ * @param e pointer to output noise polynomial, coefficients mod Q
+ * @param nonce 64-bit nonce
+ * @param block_ctr 64-bit block counter
+ * @param poly_ctr XOF domain separator, must differ from the poly_uniform counters
+ * @return void
+ */
 void poly_getnoise(poly *e, uint64_t nonce, uint64_t block_ctr, uint8_t poly_ctr) {
 #if defined(PARAM_80_S)
     uint32_t random[160 / sizeof(uint32_t)];
