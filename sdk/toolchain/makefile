@@ -17,6 +17,7 @@ SRC += $(LIB_DIR)/gpio.c
 SRC += $(LIB_DIR)/keccak.c
 SRC += $(LIB_DIR)/ntt_lite.c
 SRC += $(LIB_DIR)/x2x.c
+SRC += $(LIB_DIR)/kreyvium_acc.c
 
 
 

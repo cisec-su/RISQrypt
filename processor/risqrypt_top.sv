@@ -86,6 +86,9 @@ parameter KECCAK_END     = 32'h1004_007F;
 parameter X2X_START      = 32'h1004_0080;
 parameter X2X_END        = 32'h1004_00BF;
 
+parameter KREYVIUM_START = 32'h1004_00C0;
+parameter KREYVIUM_END   = 32'h1004_00FF;
+
 parameter CW305_START    = 32'h1004_1000;
 parameter CW305_END      = 32'h1004_1003;
 
@@ -98,7 +101,8 @@ localparam CW305_SLAVE   = 1;
 `else
 localparam CW305_SLAVE   = 0;
 `endif
-localparam NUM_SLAVES    = 6 + NUM_ACCS + CW305_SLAVE;
+localparam KREYVIUM_SLAVE = 6 + NUM_ACCS;
+localparam NUM_SLAVES     = 7 + NUM_ACCS + CW305_SLAVE;
 
 
 wire clk;
@@ -203,6 +207,9 @@ if (MODE == 2) begin
 assign slave_adr_begin[8] = X2X_START   ;
 assign slave_adr_end  [8] = X2X_END     ;
 end
+
+assign slave_adr_begin[KREYVIUM_SLAVE] = KREYVIUM_START;
+assign slave_adr_end  [KREYVIUM_SLAVE] = KREYVIUM_END  ;
 
 `ifdef CW305
 assign slave_adr_begin[NUM_SLAVES-1] = CW305_START ;
@@ -592,6 +599,24 @@ x2x_acc_top #(
 );
 
 end
+
+
+kreyvium_wb #(
+    .BASE_ADDR(KREYVIUM_START)
+) kreyvium_wb_inst (
+    .wb_cyc_i  (wb_cyc_i  [KREYVIUM_SLAVE]),
+    .wb_stb_i  (wb_stb_i  [KREYVIUM_SLAVE]),
+    .wb_we_i   (wb_we_i   [KREYVIUM_SLAVE]),
+    .wb_adr_i  (wb_adr_i  [KREYVIUM_SLAVE]),
+    .wb_dat_i  (wb_dat_i  [KREYVIUM_SLAVE]),
+    .wb_sel_i  (wb_sel_i  [KREYVIUM_SLAVE]),
+    .wb_stall_o(wb_stall_o[KREYVIUM_SLAVE]),
+    .wb_ack_o  (wb_ack_o  [KREYVIUM_SLAVE]),
+    .wb_dat_o  (wb_dat_o  [KREYVIUM_SLAVE]),
+    .wb_err_o  (wb_err_o  [KREYVIUM_SLAVE]),
+    .wb_rst_i  (wb_rst_i  [KREYVIUM_SLAVE]),
+    .wb_clk_i  (wb_clk_i  [KREYVIUM_SLAVE])
+);
 
 
 `ifdef CW305

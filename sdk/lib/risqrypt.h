@@ -44,4 +44,10 @@
 #define X2X_BASE_ADDR             ((uint32_t) 0x10040080)
 #define X2X_REGS                  ((x2x_regs_t*) X2X_BASE_ADDR)
 
+
+#include "kreyvium_regs.h"
+
+#define KREYVIUM_BASE_ADDR        ((uint32_t) 0x100400C0)
+#define KREYVIUM_REGS             ((kreyvium_regs_t*) KREYVIUM_BASE_ADDR)
+
 #endif
