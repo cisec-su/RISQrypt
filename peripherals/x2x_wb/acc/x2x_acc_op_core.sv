@@ -28,8 +28,9 @@ module x2x_acc_op_core
     parameter RND_SHARES           ,
     parameter RND_SHARES_BOX       ,
     parameter RND_SHARES_2SHARE    ,
-    parameter RND_SHARES_2SHARE_BOX
-   
+    parameter RND_SHARES_2SHARE_BOX,
+    parameter ENABLE_TRANSCIPHER = 0,
+    parameter KREYVIUM_WIDTH     = 32         // keystream bits per cycle
 )
 (
     input logic                     clk                                                 ,
@@ -60,8 +61,15 @@ module x2x_acc_op_core
     (* keep = "true" *)
     output reg  [PARAM_WIDTH-1:0]   converted_data             [1:0][N_SHARES      -1:0],
     
-    input logic [            1:0]   opcode                                              ,
-    input logic [           31:0]   rnd_ref
+    input logic [            2:0]   opcode                                              ,
+    input logic [           31:0]   rnd_ref                                             ,
+
+    // KREYVIUM
+    input logic [          127:0]   kreyvium_key_s0                                     ,
+    input logic [          127:0]   kreyvium_key_s1                                     ,
+    input logic [          127:0]   kreyvium_iv                                         ,
+    input logic                     kreyvium_init                                       ,    // load key/iv and start the initialization
+    input logic                     kreyvium_rnd_off                                         // 1 -> unmasked, fresh randomness is zero
 );
 
 reg  [PARAM_WIDTH-1:0] x2x_original_data_raw  [1:0][N_SHARES-1:0];
@@ -102,6 +110,12 @@ wire [31:0] refresh_data_out1, refresh_data_out2;
 reg  randgen_valid_data;
 wire randgen_valid_result;
 wire [31:0] randgen_data_out;
+
+wire x2x_ready_data;
+
+reg  kreyvium_ks_ready;
+wire kreyvium_ks_valid;
+wire [KREYVIUM_WIDTH-1:0] kreyvium_ks_s0, kreyvium_ks_s1;
 
 
 
@@ -201,7 +215,7 @@ X2X_32b_2SHARE_HALFCYCLE_STREAM #(
     .data_type_mode         (data_type                  ),
     .dual_mode              (dual_mode                  ),
     .valid_data             (x2x_valid_data             ),
-    .ready_data             (ready_data                 ),
+    .ready_data             (x2x_ready_data             ),
     .ready_result           (ready_result               ),
     .valid_result           (x2x_valid_result           ),
     .modulus                (modulus_int                ),
@@ -211,6 +225,44 @@ X2X_32b_2SHARE_HALFCYCLE_STREAM #(
     .original_data          (x2x_original_data          ),
     .converted_data         (x2x_converted_data_raw     )
 );
+
+
+
+if (ENABLE_TRANSCIPHER) begin
+    // one keystream word is added to one data word
+    if (KREYVIUM_WIDTH != PARAM_WIDTH) begin
+        KREYVIUM_WIDTH_MUST_BE_EQUAL_TO_PARAM_WIDTH();
+    end
+
+    wire [3*KREYVIUM_WIDTH-1:0] kreyvium_rnd;
+
+    assign kreyvium_rnd = (kreyvium_rnd_off) ? 'd0 : {x2x_fresh_rnd_shares_q[2], x2x_fresh_rnd_shares_q[1], x2x_fresh_rnd_shares_q[0]};
+
+    kreyvium_mask #(
+        .WIDTH(KREYVIUM_WIDTH)
+    ) kreyvium_inst (
+        .clk     (clk              ),
+        .rst_n   (rst_n            ),
+        .start   (kreyvium_init    ),
+        .key_s0  (kreyvium_key_s0  ),
+        .key_s1  (kreyvium_key_s1  ),
+        .iv      (kreyvium_iv      ),
+        .rnd     (kreyvium_rnd     ),
+        .busy    (                 ),
+        .ks_valid(kreyvium_ks_valid),
+        .ks_s0   (kreyvium_ks_s0   ),
+        .ks_s1   (kreyvium_ks_s1   ),
+        .ks_ready(kreyvium_ks_ready)
+    );
+end
+else begin
+    assign kreyvium_ks_valid = 1'b0;
+    assign kreyvium_ks_s0    = 'd0;
+    assign kreyvium_ks_s1    = 'd0;
+end
+
+
+assign ready_data = (opcode == `X2X_CMD_KREYVIUM) ? kreyvium_ks_valid : x2x_ready_data;
 
 
 always @(*)
@@ -236,6 +288,7 @@ begin
     
     x2x_valid_data = 0;
 
+    kreyvium_ks_ready = 0;
 
     for (int i = 0; i < 10; i = i + 1) begin
         x2x_fresh_rnd_shares_int[i] = x2x_fresh_rnd_shares_q[i];
@@ -332,6 +385,15 @@ begin
         valid_result_int = x2x_valid_result;
 
         x2x_fresh_rnd_shares_int[4] = x2x_fresh_rnd_shares_d;
+    end
+
+    else if(opcode == `X2X_CMD_KREYVIUM)
+    begin
+        converted_data_int[0][0] = original_data_q[0][0] ^ kreyvium_ks_s0;
+        converted_data_int[0][1] = original_data_q[0][1] ^ kreyvium_ks_s1;
+
+        kreyvium_ks_ready = valid_data_int;
+        valid_result_int = valid_data_int;
     end
     
 end

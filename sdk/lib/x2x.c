@@ -5,6 +5,9 @@
 
 unsigned int x2x_cc = 0;
 
+// set by the init functions, the key is loaded with the first operation after init
+static uint32_t kreyvium_init_flag = 0;
+
 
 int x2x_set_modulus(uint32_t modulus, uint32_t log_modulus, uint32_t modulus_type, uint32_t dual_mode, uint32_t rej_sample)
 {
@@ -173,4 +176,67 @@ int x2x_prng_read(uint32_t *dst, unsigned int len)
 int x2x_prng_read_nonzero(uint32_t *dst, unsigned int len)
 {
     return x2x_core(dst, 0x0, 0x0, 0x0, len, 0, X2X_CTRL_SRC_SHARE_V, 0, 0, X2X_CTRL_CMD_PRNG);
+}
+
+
+int x2x_kreyvium_init(const uint32_t key_0[4], const uint32_t key_1[4], const uint32_t iv[4])
+{
+    unsigned int i;
+
+    BENCH_START(x2x_cc);
+
+#ifndef BUSY_CHECK_DIS
+    if ((X2X_REGS->ctrl & X2X_CTRL_BUSY_V)) {
+        return -1;
+    }
+#endif
+
+    for (i = 0; i < 4; i++) {
+        X2X_REGS->kreyvium_key_0[i] = key_0[i];
+        X2X_REGS->kreyvium_key_1[i] = key_1[i];
+        X2X_REGS->kreyvium_iv[i] = iv[i];
+    }
+
+    kreyvium_init_flag = X2X_CTRL_KREYVIUM_INIT_V;
+
+    BENCH_END(x2x_cc);
+
+    return 0;
+}
+
+
+int x2x_kreyvium_unmasked_init(const uint32_t key[4], const uint32_t iv[4])
+{
+    const uint32_t zero[4] = {0, 0, 0, 0};
+
+    return x2x_kreyvium_init(key, zero, iv);
+}
+
+
+static int x2x_kreyvium_core(uint32_t *dst_0, uint32_t *dst_1, uint32_t *src_0, uint32_t *src_1, unsigned int len, uint32_t share, uint32_t rnd_off)
+{
+    int ret;
+
+    // the DMA accesses are not visible to the compiler, without the barriers it removes the writes to src (-O3 -flto)
+    __asm__ volatile("" ::: "memory");
+    ret = x2x_core(dst_1, dst_0, src_1, src_0, len, 0, share, 0, 0, X2X_CTRL_CMD_KREYVIUM | kreyvium_init_flag | rnd_off);
+    __asm__ volatile("" ::: "memory");
+
+    if (ret == 0) {
+        kreyvium_init_flag = 0;
+    }
+
+    return ret;
+}
+
+
+int x2x_kreyvium(uint32_t *dst_0, uint32_t *dst_1, uint32_t *src_0, uint32_t *src_1, unsigned int len)
+{
+    return x2x_kreyvium_core(dst_0, dst_1, src_0, src_1, len, 0, 0);
+}
+
+
+int x2x_kreyvium_unmasked(uint32_t *dst_0, uint32_t *dst_1, uint32_t *src, unsigned int len)
+{
+    return x2x_kreyvium_core(dst_0, dst_1, src, 0x0, len, X2X_CTRL_SRC_SHARE_V, X2X_CTRL_KREYVIUM_RND_OFF_V);
 }

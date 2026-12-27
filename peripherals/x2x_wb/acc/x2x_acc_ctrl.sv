@@ -1,8 +1,11 @@
+`include "x2x_acc.vh"
+
 module x2x_acc_ctrl 
    #(
         parameter SHARES      = 2            ,
         parameter BASE_ADDR   = 32'h1004_0060,
-        parameter PRNG_OFF_EN = 0
+        parameter PRNG_OFF_EN = 0            ,
+        parameter ENABLE_TRANSCIPHER = 0
     )
     (    
         input                    clk                   ,
@@ -24,7 +27,7 @@ module x2x_acc_ctrl
         output reg [4:0]         log_modulus,  
         output reg [2:0]         log_stride, 
         output reg               rej_samp,
-        output reg [1:0]         opcode,  
+        output reg [2:0]         opcode,  
         
         // data address registers
         output reg [      31:0]  din_addr  [0:SHARES-1],     // (Write)
@@ -34,6 +37,12 @@ module x2x_acc_ctrl
         output reg               load_seed             ,     // (Write/Self-Clear)
         output reg [31:0]        modulus               ,
         output reg               prng_off              ,     // (Write/Self-Clear)
+        // kreyvium
+        output reg [     127:0]  kreyvium_key_s0       ,     // (Write)
+        output reg [     127:0]  kreyvium_key_s1       ,     // (Write)
+        output reg [     127:0]  kreyvium_iv           ,     // (Write)
+        output reg               kreyvium_init         ,     // (Write/Self-Clear)
+        output reg               kreyvium_rnd_off      ,     // 1 -> unmasked, fresh randomness is zero
         
         input                    busy                  ,     // Busy status input
         input                    seed_ip               ,
@@ -51,6 +60,9 @@ localparam DIN_PTR_ADDR_START  = 12'h0014;   // Offset for first share din_addr 
 localparam DIN_PTR_ADDR_END    = DIN_PTR_ADDR_START + ((SHARES - 1) << 2); // Offset for last share din_addr register
 localparam DOUT_PTR_ADDR_START = 12'h0034;   // Offset for first share dout_addr register
 localparam DOUT_PTR_ADDR_END   = DOUT_PTR_ADDR_START + ((SHARES - 1) << 2);      // Offset for last share dout_addr register
+localparam KREYVIUM_KEY0_ADDR_START = 12'h0040;   // Offset for first word of key share 0 (word 0 is the MSB)
+localparam KREYVIUM_KEY1_ADDR_START = 12'h0050;   // Offset for first word of key share 1
+localparam KREYVIUM_IV_ADDR_START   = 12'h0060;   // Offset for first word of iv
 
 // Bit-fields for ctrl register
 localparam CTRL_START_BIT        = 0;
@@ -65,7 +77,9 @@ localparam CTRL_LOG_STRIDE_MSB   = 15;
 localparam CTRL_ONE_BIT_MODE_BIT = 11; 
 localparam CTRL_REJ_SAMP_BIT     = 12;
 localparam CTRL_OPCODE_LSB       = 16; 
-localparam CTRL_OPCODE_MSB       = 17;
+localparam CTRL_OPCODE_MSB       = (ENABLE_TRANSCIPHER) ? 18 : 17;
+localparam CTRL_KREYVIUM_INIT_BIT    = 19;
+localparam CTRL_KREYVIUM_RND_OFF_BIT = 20;
 localparam CTRL_PRNG_OFF_BIT     = 28;
 localparam CTRL_SEED_IP_BIT      = 29;
 localparam CTRL_BUSY_BIT         = 30;
@@ -208,7 +222,7 @@ end
 
 always @(posedge clk) begin
     if (!rst_n) begin
-        opcode <= 2'b01;
+        opcode <= `X2X_CMD_X2X;
     end
     else if (we && (addr_offset == CTRL_ADDR)) begin
         opcode <= wdata[CTRL_OPCODE_MSB:CTRL_OPCODE_LSB];
@@ -280,6 +294,55 @@ always @(posedge clk) begin
             modulus <= wdata;
         end
     end
+end
+
+if (ENABLE_TRANSCIPHER) begin
+    for (genvar i = 0; i < 4; i = i + 1) begin
+        always @(posedge clk) begin
+            if (!rst_n) begin
+                kreyvium_key_s0[127-32*i -: 32] <= 32'd0;
+                kreyvium_key_s1[127-32*i -: 32] <= 32'd0;
+                kreyvium_iv    [127-32*i -: 32] <= 32'd0;
+            end else if (we) begin
+                if (addr_offset == (KREYVIUM_KEY0_ADDR_START + (i << 2))) begin
+                    kreyvium_key_s0[127-32*i -: 32] <= wdata;
+                end else if (addr_offset == (KREYVIUM_KEY1_ADDR_START + (i << 2))) begin
+                    kreyvium_key_s1[127-32*i -: 32] <= wdata;
+                end else if (addr_offset == (KREYVIUM_IV_ADDR_START + (i << 2))) begin
+                    kreyvium_iv    [127-32*i -: 32] <= wdata;
+                end
+            end
+        end
+    end
+
+    // KREYVIUM INIT (Self-Clear)
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            kreyvium_init <= 1'd0;
+        end
+        else if (we && (addr_offset == CTRL_ADDR)) begin
+            kreyvium_init <= wdata[CTRL_KREYVIUM_INIT_BIT];
+        end
+        else begin
+            kreyvium_init <= 1'd0;
+        end
+    end
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            kreyvium_rnd_off <= 1'd0;
+        end
+        else if (we && (addr_offset == CTRL_ADDR)) begin
+            kreyvium_rnd_off <= wdata[CTRL_KREYVIUM_RND_OFF_BIT];
+        end
+    end
+end
+else begin
+    assign kreyvium_key_s0  = 128'd0;
+    assign kreyvium_key_s1  = 128'd0;
+    assign kreyvium_iv      = 128'd0;
+    assign kreyvium_init    = 1'b0;
+    assign kreyvium_rnd_off = 1'b0;
 end
 
 // (Read)

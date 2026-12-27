@@ -1,10 +1,13 @@
+`include "x2x_acc.vh"
+
 module x2x_acc_top
    #(
         parameter BASE_ADDR       = 32'h1004_0050,
         parameter SHARES          = 2           ,
         parameter LOGL            = 10          ,
         parameter PRNG_OFF_EN     = 0           ,
-        parameter HALFCYCLE       = 1
+        parameter HALFCYCLE       = 1           ,
+        parameter ENABLE_TRANSCIPHER = 0
     )
     (
         // wishbone
@@ -82,7 +85,12 @@ wire rej_samp;
 wire seed_ip;
 wire ctrl_prng_off;
 wire fsm_prng_off;
-wire [1:0] opcode;
+wire [2:0] opcode;
+wire [127:0] kreyvium_key_s0;
+wire [127:0] kreyvium_key_s1;
+wire [127:0] kreyvium_iv;
+wire kreyvium_init;
+wire kreyvium_rnd_off;
 
 // fsm <-> dma
 wire [31:0] mem_addr    [SHARES-1:0];
@@ -125,7 +133,8 @@ x2x_acc_op_core #(
     .RND_SHARES_BOX    (RND_SHARES_2SHARE_BOX),
     .BOX_WIDTH (BOX_WIDTH),
     .RND_SHARES_2SHARE(RND_SHARES_2SHARE),
-    .RND_SHARES_2SHARE_BOX(RND_SHARES_2SHARE_BOX)
+    .RND_SHARES_2SHARE_BOX(RND_SHARES_2SHARE_BOX),
+    .ENABLE_TRANSCIPHER(ENABLE_TRANSCIPHER)
 ) x2x_acc_op_core (
     .clk                    (clk           ),
     .rst_n                  (rst_n         ),
@@ -151,7 +160,13 @@ x2x_acc_op_core #(
     .converted_data         (x2x_converted_data),
     .opcode(opcode),
     
-    .rnd_ref(rnd_ref)
+    .rnd_ref(rnd_ref),
+
+    .kreyvium_key_s0(kreyvium_key_s0),
+    .kreyvium_key_s1(kreyvium_key_s1),
+    .kreyvium_iv(kreyvium_iv),
+    .kreyvium_init(kreyvium_init),
+    .kreyvium_rnd_off(kreyvium_rnd_off)
 );
 
         
@@ -187,7 +202,7 @@ x2x_acc_fsm #(
     .ctrl_share_mode(share_mode),
     .ctrl_arith_mode(arith_mode),
     .ctrl_conv_mode(x2x_conv_mode),
-    .ctrl_dual_mode(x2x_dual_mode),
+    .ctrl_dual_mode(x2x_dual_mode & (opcode != `X2X_CMD_KREYVIUM)), // kreyvium always works on 32-bit words
     .ctrl_data_type(x2x_data_type),
     .ctrl_one_bit_mode(one_bit_mode),///////////
     .log_modulus(log_modulus),  ///////////
@@ -279,7 +294,8 @@ x2x_acc_wb x2x_acc_wb_inst (
 x2x_acc_ctrl #(
     .BASE_ADDR  (BASE_ADDR  ),
     .SHARES     (SHARES     ),
-    .PRNG_OFF_EN(PRNG_OFF_EN)
+    .PRNG_OFF_EN(PRNG_OFF_EN),
+    .ENABLE_TRANSCIPHER(ENABLE_TRANSCIPHER)
 ) x2x_acc_ctrl_inst (
     .clk       (clk       ),
     .rst_n     (rst_n     ),
@@ -312,6 +328,11 @@ x2x_acc_ctrl #(
     .busy      (busy      ),
     .seed_ip   (seed_ip),//////
     .prng_off  (ctrl_prng_off),
+    .kreyvium_key_s0 (kreyvium_key_s0),
+    .kreyvium_key_s1 (kreyvium_key_s1),
+    .kreyvium_iv     (kreyvium_iv),
+    .kreyvium_init   (kreyvium_init),
+    .kreyvium_rnd_off(kreyvium_rnd_off),
     .done      (done      )
 );
 

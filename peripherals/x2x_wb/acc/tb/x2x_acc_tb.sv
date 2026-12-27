@@ -2,12 +2,20 @@ module x2x_acc_tb
    #(
         parameter BASE_ADDR       = 32'h40001100,
         parameter SHARES          = 2           , // do not change
-        parameter MEM_SIZE        = 2048        
+        parameter MEM_SIZE        = 2048        ,
+        parameter ENABLE_TRANSCIPHER = 1
     )();
 
 `include "x2x_acc.vh"
     
 localparam CLOCK_PERIOD = 10;
+
+// Kreyvium test vector, first 4 words of the keystream and the ciphertext
+localparam [127:0] KREYVIUM_KEY = 128'h00010203_04050607_08090a0b_0c0d0e0f;
+localparam [127:0] KREYVIUM_IV  = 128'h10111213_14151617_18191a1b_1c1d1e1f;
+localparam [127:0] KREYVIUM_KS  = 128'h4a6903f3_212ae58a_115c1a88_06a724f5;
+localparam [127:0] KREYVIUM_MSG = 128'h20212223_24252627_28292a2b_2c2d2e2f;
+localparam [127:0] KREYVIUM_CT  = 128'h6a4821d0_050fc3ad_397530a3_2a8a0ada;
 
 
 
@@ -66,7 +74,8 @@ end
 
 // Instantiate the x2x_acc_top module
 x2x_acc_top #(
-    .BASE_ADDR(BASE_ADDR)
+    .BASE_ADDR(BASE_ADDR),
+    .ENABLE_TRANSCIPHER(ENABLE_TRANSCIPHER)
 ) uut (
     .wb_cyc_i(wb_cyc_i),
     .wb_stb_i(wb_stb_i),
@@ -566,6 +575,197 @@ initial begin
 
 
 //-----------------------------------------------------------------------------------------------//
+
+    if (ENABLE_TRANSCIPHER) begin
+
+    $display("Test Case 8: Kreyvium masked");
+
+    flag = 1;
+    for (int i = 0; i < 64; i = i + 4) begin
+        mem[i + 64] = $urandom();
+        mem[i     ] = KREYVIUM_MSG[127-8*(i%16) -: 32] ^ mem[i + 64];
+    end
+
+    for (int i = 0; i < 4; i = i + 1) begin
+        temp = $urandom();
+        wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.KREYVIUM_KEY0_ADDR_START + 4*i, KREYVIUM_KEY[127-32*i -: 32] ^ temp);
+        wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.KREYVIUM_KEY1_ADDR_START + 4*i, temp);
+        wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.KREYVIUM_IV_ADDR_START + 4*i, KREYVIUM_IV[127-32*i -: 32]);
+    end
+
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START, 0);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START + 4, 64);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START, 128);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START + 4, 192);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DATA_LEN_ADDR, 32'd16);
+
+    write_data = (`X2X_CMD_KREYVIUM << uut.x2x_acc_ctrl_inst.CTRL_OPCODE_LSB) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_KREYVIUM_INIT_BIT) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_START_BIT);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, write_data);
+
+    do begin
+        wb_read(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, read_data);
+    end while ((read_data & (1 << uut.x2x_acc_ctrl_inst.CTRL_DONE_BIT)) == 0);
+
+    for (int i = 0; i < 16; i = i + 4) begin
+        temp  = mem[i + 128] ^ mem[i + 192];
+        temp1 = KREYVIUM_CT[127-8*i -: 32];
+        if (temp !== temp1) begin
+            $display("Test failed at word %0d. Computed %h, Expected %h ", i, temp, temp1);
+            flag = 0;
+        end
+    end
+    if (flag) begin
+        $display("Test Case 8 passed");
+    end
+    else begin
+        $display("Test Case 8 failed");
+        $stop;
+    end
+
+
+
+//-----------------------------------------------------------------------------------------------//
+
+
+    $display("Test Case 9: Kreyvium unmasked");
+
+    flag = 1;
+    for (int i = 0; i < 64; i = i + 4) begin
+        mem[i] = KREYVIUM_MSG[127-8*(i%16) -: 32];
+    end
+
+    for (int i = 0; i < 4; i = i + 1) begin
+        wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.KREYVIUM_KEY0_ADDR_START + 4*i, KREYVIUM_KEY[127-32*i -: 32]);
+        wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.KREYVIUM_KEY1_ADDR_START + 4*i, 32'd0);
+        wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.KREYVIUM_IV_ADDR_START + 4*i, KREYVIUM_IV[127-32*i -: 32]);
+    end
+
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START, 0);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START + 4, 0);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START, 128);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START + 4, 192);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DATA_LEN_ADDR, 32'd16);
+
+    write_data = (`X2X_CMD_KREYVIUM << uut.x2x_acc_ctrl_inst.CTRL_OPCODE_LSB) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_KREYVIUM_INIT_BIT) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_KREYVIUM_RND_OFF_BIT) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_SHARE_MODE_BIT) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_START_BIT);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, write_data);
+
+    do begin
+        wb_read(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, read_data);
+    end while ((read_data & (1 << uut.x2x_acc_ctrl_inst.CTRL_DONE_BIT)) == 0);
+
+    for (int i = 0; i < 16; i = i + 4) begin
+        temp1 = KREYVIUM_CT[127-8*i -: 32];
+        if (mem[i + 128] !== temp1) begin
+            $display("Test failed at word %0d. Computed %h, Expected %h ", i, mem[i + 128], temp1);
+            flag = 0;
+        end
+    end
+
+    // share 1 must stay zero
+    for (int i = 0; i < 64; i = i + 4) begin
+        if (mem[i + 192] !== 0) begin
+            $display("Test failed at word %0d. Share 1 is %h ", i, mem[i + 192]);
+            flag = 0;
+        end
+    end
+    if (flag) begin
+        $display("Test Case 9 passed");
+    end
+    else begin
+        $display("Test Case 9 failed");
+        $stop;
+    end
+
+
+
+//-----------------------------------------------------------------------------------------------//
+
+
+    $display("Test Case 10: Kreyvium large input, second op continues the keystream");
+
+    for (int i = 0; i < 192; i = i + 4) begin
+        mem[i      ] = $urandom();
+        mem[i + 192] = $urandom();
+    end
+
+    for (int i = 0; i < 4; i = i + 1) begin
+        temp = $urandom();
+        wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.KREYVIUM_KEY0_ADDR_START + 4*i, KREYVIUM_KEY[127-32*i -: 32] ^ temp);
+        wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.KREYVIUM_KEY1_ADDR_START + 4*i, temp);
+        wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.KREYVIUM_IV_ADDR_START + 4*i, KREYVIUM_IV[127-32*i -: 32]);
+    end
+
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START, 0);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START + 4, 192);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START, 384);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START + 4, 576);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DATA_LEN_ADDR, 32'd32);
+
+    write_data = (`X2X_CMD_KREYVIUM << uut.x2x_acc_ctrl_inst.CTRL_OPCODE_LSB) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_KREYVIUM_INIT_BIT) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_START_BIT);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, write_data);
+
+    do begin
+        wb_read(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, read_data);
+    end while ((read_data & (1 << uut.x2x_acc_ctrl_inst.CTRL_DONE_BIT)) == 0);
+
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START, 128);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START + 4, 320);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START, 512);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START + 4, 704);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DATA_LEN_ADDR, 32'd16);
+
+    write_data = (`X2X_CMD_KREYVIUM << uut.x2x_acc_ctrl_inst.CTRL_OPCODE_LSB) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_START_BIT);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, write_data);
+
+    do begin
+        wb_read(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, read_data);
+    end while ((read_data & (1 << uut.x2x_acc_ctrl_inst.CTRL_DONE_BIT)) == 0);
+
+    // decrypt the output with a single op
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START, 384);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DIN_PTR_ADDR_START + 4, 576);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START, 768);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DOUT_PTR_ADDR_START + 4, 960);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.DATA_LEN_ADDR, 32'd48);
+
+    write_data = (`X2X_CMD_KREYVIUM << uut.x2x_acc_ctrl_inst.CTRL_OPCODE_LSB) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_KREYVIUM_INIT_BIT) | (1'b1 << uut.x2x_acc_ctrl_inst.CTRL_START_BIT);
+    wb_write(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, write_data);
+
+    do begin
+        wb_read(uut.x2x_acc_ctrl_inst.BASE_ADDR + uut.x2x_acc_ctrl_inst.CTRL_ADDR, read_data);
+    end while ((read_data & (1 << uut.x2x_acc_ctrl_inst.CTRL_DONE_BIT)) == 0);
+
+    flag = 1;
+    for (int i = 0; i < 16; i = i + 4) begin
+        temp  = mem[i + 384] ^ mem[i + 576];
+        temp1 = mem[i] ^ mem[i + 192] ^ KREYVIUM_KS[127-8*i -: 32];
+        if (temp !== temp1) begin
+            $display("Test failed at word %0d. Computed %h, Expected %h ", i, temp, temp1);
+            flag = 0;
+        end
+    end
+    for (int i = 0; i < 192; i = i + 4) begin
+        temp  = mem[i + 768] ^ mem[i + 960];
+        temp1 = mem[i] ^ mem[i + 192];
+        if (temp !== temp1) begin
+            $display("Test failed at word %0d. Computed %h, Expected %h ", i, temp, temp1);
+            flag = 0;
+        end
+    end
+    if (flag) begin
+        $display("Test Case 10 passed");
+    end
+    else begin
+        $display("Test Case 10 failed");
+        $stop;
+    end
+
+
+
+//-----------------------------------------------------------------------------------------------//
+
+
+    end
 
     // Finish simulation
     $display("Simulation finished");

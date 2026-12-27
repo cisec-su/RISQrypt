@@ -43,5 +43,16 @@ int x2x_prng_read(uint32_t *dst, unsigned int len);
 
 int x2x_prng_read_nonzero(uint32_t *dst, unsigned int len);
 
+// Kreyvium, needs ENABLE_TRANSCIPHER = 1 in the hardware. Word 0 of key and iv is the most significant word.
+// len is in words and must be a multiple of 16. Calls after an init continue the same keystream.
+int x2x_kreyvium_init(const uint32_t key_0[4], const uint32_t key_1[4], const uint32_t iv[4]);
+
+int x2x_kreyvium(uint32_t *dst_0, uint32_t *dst_1, uint32_t *src_0, uint32_t *src_1, unsigned int len);
+
+// Unmasked version. The result is in dst_0, dst_1 is filled with zeros and must be a separate buffer.
+int x2x_kreyvium_unmasked_init(const uint32_t key[4], const uint32_t iv[4]);
+
+int x2x_kreyvium_unmasked(uint32_t *dst_0, uint32_t *dst_1, uint32_t *src, unsigned int len);
+
 
 #endif

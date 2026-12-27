@@ -762,6 +762,13 @@
           <Attr Name="UsedIn" Val="simulation"/>
         </FileInfo>
       </File>
+      <File Path="$PPRDIR/../../peripherals/x2x_wb/acc/kreyvium_mask.sv">
+        <FileInfo>
+          <Attr Name="UsedIn" Val="synthesis"/>
+          <Attr Name="UsedIn" Val="implementation"/>
+          <Attr Name="UsedIn" Val="simulation"/>
+        </FileInfo>
+      </File>
       <File Path="$PPRDIR/../../peripherals/x2x_wb/acc/x2x_acc_lfsr.sv">
         <FileInfo>
           <Attr Name="UsedIn" Val="synthesis"/>

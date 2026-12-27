@@ -24,6 +24,10 @@ typedef struct
     I din_addr[SHARES];          // BASE_ADDR + 0x000C to BASE_ADDR + (0x000C + (SHARES-1)*4)
     O rfu_0x20[8 - SHARES];      // BASE_ADDR + 0x000C to BASE_ADDR + (0x000C + (SHARES-1)*4)
     IO dout_addr[SHARES];        // BASE_ADDR + 0x002C to BASE_ADDR + (0x002C + (SHARES-1)*4)
+    O rfu_0x3C[3 - SHARES];      // BASE_ADDR + 0x003C
+    I kreyvium_key_0[4];         // BASE_ADDR + 0x0040 to BASE_ADDR + 0x004C
+    I kreyvium_key_1[4];         // BASE_ADDR + 0x0050 to BASE_ADDR + 0x005C
+    I kreyvium_iv[4];            // BASE_ADDR + 0x0060 to BASE_ADDR + 0x006C
 } x2x_regs_t;
 
 
@@ -72,12 +76,21 @@ typedef struct
 #define X2X_CTRL_LOG_STRIDE_V     (X2X_CTRL_LOG_STRIDE_M << X2X_CTRL_LOG_STRIDE_S)
 
 #define X2X_CTRL_CMD_S            ((uint32_t) 16)
-#define X2X_CTRL_CMD_M            ((uint32_t) 0x3)
+#define X2X_CTRL_CMD_M            ((uint32_t) 0x7)
 #define X2X_CTRL_CMD_V            (X2X_CTRL_CMD_M << X2X_CTRL_CMD_S)
 #define X2X_CTRL_CMD_PRNG         (((uint32_t) 0x0) << X2X_CTRL_CMD_S)
 #define X2X_CTRL_CMD_X2X          (((uint32_t) 0x1) << X2X_CTRL_CMD_S)
 #define X2X_CTRL_CMD_REF          (((uint32_t) 0x2) << X2X_CTRL_CMD_S)
 #define X2X_CTRL_CMD_REFX2X       (((uint32_t) 0x3) << X2X_CTRL_CMD_S)
+#define X2X_CTRL_CMD_KREYVIUM     (((uint32_t) 0x4) << X2X_CTRL_CMD_S)
+
+#define X2X_CTRL_KREYVIUM_INIT_S  ((uint32_t) 19)
+#define X2X_CTRL_KREYVIUM_INIT_M  ((uint32_t) 0x1)
+#define X2X_CTRL_KREYVIUM_INIT_V  (X2X_CTRL_KREYVIUM_INIT_M << X2X_CTRL_KREYVIUM_INIT_S)
+
+#define X2X_CTRL_KREYVIUM_RND_OFF_S ((uint32_t) 20)
+#define X2X_CTRL_KREYVIUM_RND_OFF_M ((uint32_t) 0x1)
+#define X2X_CTRL_KREYVIUM_RND_OFF_V (X2X_CTRL_KREYVIUM_RND_OFF_M << X2X_CTRL_KREYVIUM_RND_OFF_S)
 
 #define X2X_CTRL_SEED_BUSY_S      ((uint32_t) 29)
 #define X2X_CTRL_SEED_BUSY_M      ((uint32_t) 0x1)

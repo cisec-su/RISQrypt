@@ -11,6 +11,7 @@ RISQrypt is a hardware/software co-design framework targeting efficient implemen
 - CRYSTALS-Dilithium (ML-DSA)
 - PASTA-3 (Transciphering algorithm for Fully Homomorphic Encryption)
 - Rubato (Transciphering algorithm for Fully Homomorphic Encryption)
+- Kreyvium (Transciphering algorithm for Fully Homomorphic Encryption)
 
 ## 🚀 Coming Soon
 - SPHINCS+ (SLH-DSA)
@@ -127,6 +128,31 @@ PORT=/dev/ttyUSB1 ./run_all_configs.sh
 
 ---
 
+### 🔐 Kreyvium Test
+
+Kreyvium has two implementations:
+- **HW/SW co-design** (`fw/src/kreyvium`): uses the X2X accelerator, the bitstream must be
+  generated with `ENABLE_TRANSCIPHER = 1` in `processor/risqrypt_top.sv`
+- **Software only** (`fw/src/kreyvium_sw`)
+
+HW/SW co-design:
+```bash
+cd fw/test/kreyvium_test
+make
+cd ../../../
+python3 sdk/toolchain/bootloader.py -f fw/test/kreyvium_test/kreyvium_test
+```
+
+Software only:
+```bash
+cd fw/test/kreyvium_sw_test
+make
+cd ../../../
+python3 sdk/toolchain/bootloader.py -f fw/test/kreyvium_sw_test/kreyvium_sw_test
+```
+
+---
+
 ## ⏱ Benchmarking
 
 Performance benchmarks measure execution time of cryptographic operations.
@@ -176,6 +202,17 @@ cd fw/benchmark/time_perf/rubato_time_perf
 make
 cd ../../../../
 python3 sdk/toolchain/bootloader.py -f fw/benchmark/time_perf/rubato_time_perf/rubato_time_perf
+```
+
+---
+
+### 📊 Kreyvium Time Benchmark
+
+```bash
+cd fw/benchmark/time_perf/kreyvium_time_perf
+make
+cd ../../../../
+python3 sdk/toolchain/bootloader.py -f fw/benchmark/time_perf/kreyvium_time_perf/kreyvium_time_perf
 ```
 
 ## 👤

@@ -41,6 +41,8 @@ module risqrypt_top
 parameter MODE = 2;////////////////////////////////////
 ///////////////////////////////////////////////////////
 
+parameter ENABLE_TRANSCIPHER = 1; // 1: Kreyvium is included in X2X
+
 `ifdef CW305
 parameter SYS_CLK_FREQ     = 40000000;
 parameter USB_ADDR_WIDTH   = 21      ;
@@ -84,7 +86,7 @@ parameter KECCAK_START   = 32'h1004_0040;
 parameter KECCAK_END     = 32'h1004_007F;
 
 parameter X2X_START      = 32'h1004_0080;
-parameter X2X_END        = 32'h1004_00BF;
+parameter X2X_END        = 32'h1004_00FF;
 
 parameter CW305_START    = 32'h1004_1000;
 parameter CW305_END      = 32'h1004_1003;
@@ -563,7 +565,8 @@ end
 if (MODE == 2) begin
 x2x_acc_top #(
     .BASE_ADDR  (X2X_START  ),
-    .PRNG_OFF_EN(PRNG_OFF_EN)
+    .PRNG_OFF_EN(PRNG_OFF_EN),
+    .ENABLE_TRANSCIPHER(ENABLE_TRANSCIPHER)
 ) x2x_acc_top_inst (
     .wb_cyc_i  (wb_cyc_i  [8]),
     .wb_stb_i  (wb_stb_i  [8]),

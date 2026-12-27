@@ -42,7 +42,7 @@ module x2x_acc_fsm
         input [2:0] log_stride,  ///////////
         input ctrl_rej_samp,//////////
         input ctrl_prng_off, 
-        input [1:0] opcode,
+        input [2:0] opcode,
         // fsm <-> dma        
         output reg [      31:0] mem_addr       [SHARES-1:0],
         output reg              mem_re         [SHARES-1:0],
@@ -165,6 +165,7 @@ begin
     `X2X_CMD_X2X   : rnd_ready = rnd_x2x_ready;
     `X2X_CMD_REF   : rnd_ready = rnd_ref_ready;
     `X2X_CMD_REFX2X: rnd_ready = rnd_ref_ready & rnd_x2x_ready;
+    default        : rnd_ready = x2x_ready_data; // kreyvium, wait for the end of the initialization
     endcase
 end
 
@@ -396,7 +397,7 @@ always @(*) begin
             end
         end
 
-    if (fsm_next_state == ST_MASK_SEND) begin
+    if (fsm_next_state == ST_MASK_SEND && opcode != `X2X_CMD_KREYVIUM) begin // dummy data would consume keystream
         x2x_valid_data = 1;
         x2x_init = 1;
         for (int i = 0; i < PARAM_WIDTH; i = i + 1) begin
@@ -597,7 +598,7 @@ always @(*) begin
             end
         end
 
-        x2x_valid_data = 1;
+        x2x_valid_data = (opcode != `X2X_CMD_KREYVIUM);
         for (int i = 0; i < PARAM_WIDTH; i = i + 1) begin
             x2x_original_data[0][0][i] = rnd_ref[PARAM_WIDTH - i - 1];
             x2x_original_data[1][0][i] = rnd_ref[PARAM_WIDTH - i - 1];
